@@ -28,6 +28,8 @@ async function compileTypeScript() {
     "nodenext",
     "--target",
     "es2022",
+    "--lib",
+    "es2022,dom",
     "--outDir",
     buildDir,
     "--skipLibCheck",
@@ -39,7 +41,9 @@ async function compileTypeScript() {
       "src/lib/schedule-types.ts",
       "src/lib/schedule-route-helpers.ts",
       "src/lib/scan-result.ts",
+      "src/lib/tts.ts",
       "src/app/api/doses/route.ts",
+      "src/app/api/scan/route.ts",
   ], { cwd: repoRoot });
   if (status !== 0) {
     throw new Error(`tsc failed (status ${status}): ${stderr}`);
@@ -349,6 +353,222 @@ async function testFrequencyNormalization({ scanResult }) {
 }
 
 // ---------------------------------------------------------------------------
+// Test 7 — /api/scan rejects ILMU responses that did not finish with "stop"
+// ---------------------------------------------------------------------------
+async function testScanFinishReason() {
+  const { POST } = await import(
+    pathToFileURL(path.join(buildDir, "app/api/scan/route.js")).href
+  );
+
+  const validScan = {
+    medicineName: "Paracetamol 500mg",
+    dosageAmount: "1 biji",
+    frequencyPerDay: 2,
+    timingSlots: ["morning", "night"],
+    mealRelation: "after_meal",
+    translations: { ms: "ms text", zh: "zh text", yue: "yue text", ta: "ta text" },
+    warnings: "",
+    needsReview: false,
+    reviewReason: null,
+  };
+
+  // Builds an ILMU chat completion with the given finish_reason on the
+  // choice. finishReason === null omits the key entirely.
+  const ilmuBody = (finishReason, content, refusal) => ({
+    choices: [
+      {
+        ...(finishReason === null ? {} : { finish_reason: finishReason }),
+        message: { role: "assistant", content, ...(refusal ? { refusal } : {}) },
+      },
+    ],
+  });
+
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const originalKey = process.env.ILMU_API_KEY;
+  process.env.ILMU_API_KEY = "test-key";
+  // The invalid-result path logs the rejected payload; silence it for the
+  // test run output.
+  console.error = () => {};
+
+  const request = () =>
+    new Request("http://localhost/api/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/png" }),
+    });
+
+  // The same valid payload is sent for every finish-reason case so the test
+  // isolates the completion check from everything else the route validates.
+  const postScan = async (body) => {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    const response = await POST(request());
+    return { status: response.status, body: await response.json() };
+  };
+
+  try {
+    // "stop" with valid JSON is the one accepted case.
+    const ok = await postScan(ilmuBody("stop", JSON.stringify(validScan)));
+    assert.equal(ok.status, 200, `"stop" with valid JSON must return 200`);
+    assert.equal(ok.body.medicineName, "Paracetamol 500mg");
+    assert.equal(ok.body.frequencyPerDay, 2);
+    assert.ok(!("error" in ok.body), "successful scan must not carry an error");
+
+    // Every non-"stop" completion — including a missing finish_reason —
+    // must be rejected even though the JSON itself parses.
+    for (const finishReason of ["length", "content_filter", null]) {
+      const label = finishReason === null ? "omitted finish_reason" : `"${finishReason}"`;
+      const rejected = await postScan(ilmuBody(finishReason, JSON.stringify(validScan)));
+      assert.equal(
+        rejected.status,
+        502,
+        `${label} with valid-looking JSON must return 502, got ${rejected.status}`,
+      );
+      assert.ok(rejected.body.error, `${label} must return an error message`);
+      assert.ok(
+        !("medicineName" in rejected.body),
+        `${label} must not return a scan result`,
+      );
+    }
+
+    // The strict frequencyPerDay validation is preserved behind "stop".
+    const fractional = await postScan(
+      ilmuBody("stop", JSON.stringify({ ...validScan, frequencyPerDay: 2.5 })),
+    );
+    assert.equal(fractional.status, 502, `"stop" with frequencyPerDay 2.5 must return 502`);
+
+    // Markdown-wrapped JSON with "stop" still extracts and succeeds.
+    const fenced = await postScan(
+      ilmuBody("stop", "```json\n" + JSON.stringify(validScan) + "\n```"),
+    );
+    assert.equal(fenced.status, 200, "markdown-wrapped JSON with \"stop\" must return 200");
+    assert.equal(fenced.body.medicineName, "Paracetamol 500mg");
+
+    // Assistant refusals are still rejected.
+    const refusal = await postScan(ilmuBody("stop", "I cannot help with that.", "can't assist"));
+    assert.equal(refusal.status, 502, "assistant refusal must return 502");
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+    if (originalKey === undefined) {
+      delete process.env.ILMU_API_KEY;
+    } else {
+      process.env.ILMU_API_KEY = originalKey;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 8 — Cantonese never plays through a Mandarin voice
+// ---------------------------------------------------------------------------
+async function testCantoneseVoiceSelection({ tts }) {
+  const makeVoice = (lang) => ({ lang, name: `Mock ${lang}` });
+
+  // Installs a mock window.speechSynthesis + SpeechSynthesisUtterance and
+  // records everything spoken. The default list can be mutated afterwards
+  // to simulate deferred voice loading.
+  function setupWindow(voices) {
+    const spoken = [];
+    const utterances = [];
+    const listeners = [];
+    class MockUtterance {
+      constructor(text) {
+        this.text = text;
+        utterances.push(this);
+      }
+    }
+    const synthesis = {
+      _voices: voices,
+      getVoices: () => synthesis._voices,
+      speak: (utterance) => spoken.push(utterance),
+      cancel: () => {},
+      addEventListener: (type, listener) => listeners.push(listener),
+      removeEventListener: () => {},
+    };
+    globalThis.window = { speechSynthesis: synthesis, SpeechSynthesisUtterance: MockUtterance };
+    return { spoken, utterances, listeners, synthesis };
+  }
+
+  const trySpeak = (language, voices) => {
+    const ctx = setupWindow(voices);
+    let failures = 0;
+    const started = tts.speakMedicationInstructions("食一粒藥。", language, () => {
+      failures += 1;
+    });
+    return { ...ctx, started, failures };
+  };
+
+  try {
+    // Only zh-CN (Mandarin) available: Cantonese must not speak at all and
+    // must report exactly one playback failure.
+    const mandarinOnly = trySpeak("yue", [makeVoice("zh-CN")]);
+    assert.equal(mandarinOnly.started, false, "Cantonese with only zh-CN must not report playback as started");
+    assert.equal(mandarinOnly.failures, 1, "Cantonese with only zh-CN must signal one playback failure");
+    assert.equal(mandarinOnly.spoken.length, 0, "Cantonese with only zh-CN must never call speak()");
+    assert.equal(mandarinOnly.utterances.length, 0, "no utterance may be created for Cantonese without a Cantonese voice");
+
+    // zh-HK is available: Cantonese selects it.
+    const withHk = trySpeak("yue", [makeVoice("zh-CN"), makeVoice("zh-HK")]);
+    assert.equal(withHk.started, true);
+    assert.equal(withHk.failures, 0);
+    assert.equal(withHk.spoken.length, 1, "Cantonese with zh-HK available must speak once");
+    assert.equal(withHk.utterances[0].voice.lang, "zh-HK", "Cantonese must select the zh-HK voice");
+    assert.equal(withHk.utterances[0].lang, "zh-HK");
+
+    // A yue-tagged voice is selected when present.
+    const withYue = trySpeak("yue", [makeVoice("zh-CN"), makeVoice("yue-Hant-HK")]);
+    assert.equal(withYue.started, true);
+    assert.equal(withYue.spoken.length, 1);
+    assert.equal(withYue.utterances[0].voice.lang, "yue-Hant-HK", "a yue-tagged voice must be selected for Cantonese");
+
+    // Mandarin, Malay, and Tamil voice selection is preserved.
+    const mandarin = trySpeak("zh", [makeVoice("zh-CN"), makeVoice("zh-HK")]);
+    assert.equal(mandarin.started, true);
+    assert.equal(mandarin.spoken.length, 1);
+    assert.equal(mandarin.utterances[0].voice.lang, "zh-CN", "Mandarin must still select the zh-CN voice");
+
+    const malay = trySpeak("ms", [makeVoice("ms-MY")]);
+    assert.equal(malay.started, true);
+    assert.equal(malay.spoken.length, 1);
+    assert.equal(malay.utterances[0].voice.lang, "ms-MY");
+
+    const tamil = trySpeak("ta", [makeVoice("ta-IN")]);
+    assert.equal(tamil.started, true);
+    assert.equal(tamil.spoken.length, 1);
+    assert.equal(tamil.utterances[0].voice.lang, "ta-IN");
+
+    // Deferred voice loading: the list starts empty, then voiceschanged
+    // delivers only zh-CN. Same rule applies when the wait resolves.
+    const deferred = setupWindow([]);
+    let deferredFailures = 0;
+    const deferredStarted = tts.speakMedicationInstructions("食一粒藥。", "yue", () => {
+      deferredFailures += 1;
+    });
+    assert.equal(deferredStarted, true, "deferred load must still report the call as started");
+    deferred.synthesis._voices = [makeVoice("zh-CN")];
+    deferred.listeners.forEach((listener) => listener());
+    assert.equal(deferredFailures, 1, "deferred load with only zh-CN must signal one failure");
+    assert.equal(deferred.spoken.length, 0, "deferred load with only zh-CN must never call speak()");
+
+    // Timeout fallback: the voice list never loads at all.
+    const timedOut = setupWindow([]);
+    let timeoutFailures = 0;
+    tts.speakMedicationInstructions("食一粒藥。", "yue", () => {
+      timeoutFailures += 1;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(timeoutFailures, 1, "voices that never load must signal one failure");
+    assert.equal(timedOut.spoken.length, 0, "voices that never load must never call speak()");
+  } finally {
+    delete globalThis.window;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
 async function main() {
@@ -359,6 +579,7 @@ async function main() {
   const doseService = await import(pathToFileURL(path.join(buildDir, "lib/dose-service.js")).href);
   const alarmTypes = await import(pathToFileURL(path.join(buildDir, "lib/alarm-types.js")).href);
   const scanResult = await import(pathToFileURL(path.join(buildDir, "lib/scan-result.js")).href);
+  const tts = await import(pathToFileURL(path.join(buildDir, "lib/tts.js")).href);
 
   const tests = [
     ["fractional dosage in reminder scripts", () => testFractionalDosage(alarmService)],
@@ -367,6 +588,8 @@ async function main() {
     ["midnight taken suppression", () => testMidnightSuppression({ ...alarmService, ...alarmTypes })],
     ["doses slot validation", () => testDosesSlotValidation({ imports: null })],
     ["frequencyPerDay normalization", () => testFrequencyNormalization({ scanResult })],
+    ["scan finish_reason rejection", () => testScanFinishReason()],
+    ["Cantonese voice selection", () => testCantoneseVoiceSelection({ tts })],
   ];
 
   let failures = 0;

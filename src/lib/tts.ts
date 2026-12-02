@@ -9,7 +9,6 @@ export type TtsLanguage = keyof typeof locales;
 
 const malayTag = /^(ms|msa|zsm)(-|$)/;
 const indonesianTag = /^(id|ind)(-|$)/;
-const chineseTag = /^(zh|cmn|yue)(-|$)/;
 const mandarinTag = /^(zh|cmn)(-|$)/;
 const cantoneseTag = /^(yue|zh-(?:hant-)?(?:hk|mo|yue))(-|$)/;
 const tamilTag = /^ta(-|$)/;
@@ -18,7 +17,9 @@ const tagMatches = (pattern: RegExp) => (tag: string) => pattern.test(tag);
 
 // Voice matching priority per language. Never falls back to a default or
 // English voice: if nothing matches, selected stays undefined and the
-// browser's own locale engine handles the utterance.
+// browser's own locale engine handles the utterance. Exception: Cantonese —
+// a generic Chinese fallback would read it through a Mandarin voice, so a
+// missing Cantonese voice fails playback instead of mispronouncing.
 const voicePriorities: Record<TtsLanguage, Array<(tag: string) => boolean>> = {
   ms: [
     (tag) => tag === "ms-my",
@@ -33,7 +34,6 @@ const voicePriorities: Record<TtsLanguage, Array<(tag: string) => boolean>> = {
   yue: [
     (tag) => tag === "zh-hk",
     tagMatches(cantoneseTag),
-    tagMatches(chineseTag),
   ],
   ta: [
     (tag) => tag === "ta-my" || tag === "ta-sg",
@@ -73,6 +73,14 @@ function speakNow(text: string, language: TtsLanguage, onError?: () => void): bo
     if (selected) {
       break;
     }
+  }
+
+  if (!selected && language === "yue") {
+    // The voice list has loaded (or the wait timed out) and no Cantonese
+    // voice exists: playing through a Mandarin/default voice would speak the
+    // wrong language, so report failure without submitting an utterance.
+    onError?.();
+    return false;
   }
 
   const utterance = new window.SpeechSynthesisUtterance(sanitizeTextForSpeech(text));

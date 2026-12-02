@@ -56,6 +56,12 @@ function getModelText(response: unknown): string | undefined {
     return;
   }
 
+  // finish_reason "length" / "content_filter" means truncated or filtered
+  // output: the JSON may parse but the instructions are incomplete.
+  if (choice.finish_reason !== "stop") {
+    return;
+  }
+
   const { role, content, refusal } = choice.message;
   if (role === "assistant" && typeof content === "string" && content.trim() && !refusal) {
     // The model may wrap the JSON in markdown fences or add brief text around
