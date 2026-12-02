@@ -1,5 +1,9 @@
 import { Buffer } from "node:buffer";
-import { isObject, isScanResult, type ScanResult } from "../../../lib/scan-result";
+import {
+  isObject,
+  normalizeScanResult,
+  type ScanResult,
+} from "../../../lib/scan-result";
 
 export const runtime = "nodejs";
 
@@ -18,6 +22,7 @@ STRICT RULES:
    - AC / a.c. / sebelum makan = before meals (饭前)
 3. Use Malaysian Bahasa Melayu (e.g., "ubat", "biji", "selepas makan", "demam"), NEVER Indonesian vocabulary (e.g., "obat", "sesudah makan", "puskesmas").
 4. If the image is blurry, cut off, handwritten illegibly, or missing dosage/timing details, set \`needsReview\` to \`true\` and explain which part is unclear in \`reviewReason\`.
+5. Every value in \`translations\` must be a natural, full spoken sentence ready for text-to-speech. NEVER include slashes (\`/\`), medical abbreviations (\`OD\`, \`BD\`, \`TDS\`, \`QID\`, \`PRN\`, \`PC\`, \`AC\`), or raw unit symbols (\`mg\`, \`ml\`) inside \`translations\`. Write them out as natural spoken words instead: e.g., \`"satu biji selepas makan pada waktu pagi dan malam"\` NOT \`"1 biji / pagi & malam"\`.
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -47,14 +52,27 @@ function getModelText(response: unknown): string | undefined {
   }
 
   const choice: unknown = response.choices[0];
-  if (!isObject(choice) || choice.finish_reason !== "stop" || !isObject(choice.message)) {
+  if (!isObject(choice) || !isObject(choice.message)) {
+    return;
+  }
+
+  // finish_reason "length" / "content_filter" means truncated or filtered
+  // output: the JSON may parse but the instructions are incomplete.
+  if (choice.finish_reason !== "stop") {
     return;
   }
 
   const { role, content, refusal } = choice.message;
-  if (role === "assistant" && typeof content === "string" && !refusal) {
+  if (role === "assistant" && typeof content === "string" && content.trim() && !refusal) {
+    // The model may wrap the JSON in markdown fences or add brief text around
+    // it; extract from the first "{" to the last "}".
     const text = content.trim();
-    return text.match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i)?.[1] ?? text;
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start === -1 || end <= start) {
+      return text;
+    }
+    return text.slice(start, end + 1);
   }
 }
 
@@ -115,6 +133,7 @@ export async function POST(request: Request): Promise<Response> {
       body: JSON.stringify({
         model,
         temperature: 0,
+        response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           {
@@ -122,7 +141,7 @@ export async function POST(request: Request): Promise<Response> {
             content: [
               {
                 type: "image_url",
-                image_url: { url: `data:${mimeType};base64,${imageBase64}`, detail: "high" },
+                image_url: { url: `data:${mimeType};base64,${imageBase64}` },
               },
             ],
           },
@@ -130,18 +149,37 @@ export async function POST(request: Request): Promise<Response> {
       }),
     });
 
-    if (response.ok) {
-      const modelText = getModelText(await response.json());
-      const result: unknown = modelText === undefined ? null : JSON.parse(modelText);
-      if (isScanResult(result)) {
-        return json(result);
-      }
+    if (!response.ok) {
+      const errorBody = await response.text();
+      console.error(`ILMU scan API error (${response.status}): ${errorBody}`);
+      return json(
+        {
+          error: `ILMU scan API error (${response.status}): ${errorBody.slice(0, 200)}`,
+        },
+        502,
+      );
     }
+
+    const modelText = getModelText(await response.json());
+    let result: ScanResult | undefined;
+    try {
+      result = normalizeScanResult(modelText === undefined ? null : JSON.parse(modelText));
+    } catch {
+      result = undefined;
+    }
+    if (result) {
+      return json(result);
+    }
+    console.error(`Invalid scan result from ILMU model (modelText): ${modelText}`);
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") {
       return json({ error: "The scan service timed out." }, 504);
     }
+    console.error("Unexpected scan service error:", error);
   }
 
-  return json({ error: "The scan service could not return a valid medicine label result." }, 502);
+  return json(
+    { error: "The scan service could not return a valid medicine label result." },
+    502,
+  );
 }

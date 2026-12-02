@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { prepareScanImage } from "../lib/scan-image";
 import { isObject, isScanResult, type ScanResult } from "../lib/scan-result";
-import { speakInstruction, type TtsLanguage } from "../lib/tts";
+import { speakInstruction, stopSpeaking, type TtsLanguage } from "../lib/tts";
 
 const languages = [
   { key: "ms", label: "Bahasa Melayu", locale: "ms-MY" },
@@ -97,7 +97,7 @@ export default function Home() {
     if (!file || scanInProgress.current) return;
 
     scanInProgress.current = true;
-    window.speechSynthesis?.cancel();
+    stopSpeaking();
     setBusy(true);
     setError("");
     setFeedback("");
@@ -133,7 +133,7 @@ export default function Home() {
   }
 
   function chooseLanguage(language: TtsLanguage) {
-    window.speechSynthesis?.cancel();
+    stopSpeaking();
     setSelectedLanguage(language);
     setFeedback("");
   }
@@ -179,7 +179,7 @@ export default function Home() {
     if (!canPlay) return;
 
     setFeedback("");
-    window.speechSynthesis?.cancel();
+    // speakInstruction replaces any pending or active playback itself.
     const started = speakInstruction(instruction, selectedLanguage, () => {
       setFeedback("Voice playback failed. Try again or choose another language.");
     });
@@ -287,7 +287,7 @@ export default function Home() {
                     value={draft}
                     rows={4}
                     onChange={(event) => {
-                      window.speechSynthesis?.cancel();
+                      stopSpeaking();
                       const text = event.currentTarget.value;
                       setDrafts((previous) => ({ ...previous, [selectedLanguage]: text }));
                       setFeedback("");
