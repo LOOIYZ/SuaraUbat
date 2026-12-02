@@ -165,6 +165,8 @@ export type DueRemindersOptions = {
   now?: Date;
   windowMinutes?: number;
   simulateSlot?: AlarmSlot;
+  /** Dose keys already marked taken today; those medicines stop firing reminders. */
+  takenDoseKeys?: ReadonlySet<string>;
 };
 
 export function getDueReminders(
@@ -177,11 +179,12 @@ export function getDueReminders(
 
   const { hour, minute, nowMYT } = getMalaysiaTimeParts(now);
   const nowMinutes = hour * 60 + minute;
+  const todayDate = nowMYT.slice(0, 10);
 
   const dueReminders: DueReminderPayload[] = [];
 
   for (const slot of ALARM_SLOTS) {
-    const slotMedicines: DueMedicineItem[] = medicines
+    let slotMedicines: DueMedicineItem[] = medicines
       .filter((medicine) => medicine.slots.includes(slot))
       .map((medicine) => ({
         id: medicine.id,
@@ -189,8 +192,13 @@ export function getDueReminders(
         dosageAmount: medicine.dosageAmount,
         mealRelation: medicine.mealRelation,
       }));
+    if (options?.takenDoseKeys) {
+      slotMedicines = slotMedicines.filter(
+        (medicine) => !options.takenDoseKeys?.has(`${todayDate}_${medicine.id}_${slot}`),
+      );
+    }
     if (slotMedicines.length === 0) {
-      // Never return an empty reminder: skip slots with no medicines.
+      // Never return an empty reminder: skip slots with no (untaken) medicines.
       continue;
     }
 

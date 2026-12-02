@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { isAlarmSlot } from "../../../../lib/alarm-types";
 import { alarmRepository, getDueReminders } from "../../../../lib/alarm-service";
+import { doseRepository, getMalaysiaDateString } from "../../../../lib/dose-service";
 import { scheduleRepository } from "../../../../lib/schedule-route-helpers";
 
 export const dynamic = "force-dynamic";
@@ -37,14 +38,16 @@ export async function GET(request: NextRequest): Promise<Response> {
     windowMinutes = parsed;
   }
 
-  const [settings, medicines] = await Promise.all([
+  const [settings, medicines, todayDoseLogs] = await Promise.all([
     alarmRepository.getSettings(),
     scheduleRepository.list(),
+    doseRepository.listByDate(getMalaysiaDateString()),
   ]);
 
   const { nowMYT, dueReminders } = getDueReminders(settings, medicines, {
     windowMinutes,
     simulateSlot,
+    takenDoseKeys: new Set(todayDoseLogs.map((log) => log.key)),
   });
 
   return json({ nowMYT, dueReminders });
