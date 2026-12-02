@@ -22,6 +22,7 @@ STRICT RULES:
    - AC / a.c. / sebelum makan = before meals (饭前)
 3. Use Malaysian Bahasa Melayu (e.g., "ubat", "biji", "selepas makan", "demam"), NEVER Indonesian vocabulary (e.g., "obat", "sesudah makan", "puskesmas").
 4. If the image is blurry, cut off, handwritten illegibly, or missing dosage/timing details, set \`needsReview\` to \`true\` and explain which part is unclear in \`reviewReason\`.
+5. Every value in \`translations\` must be a natural, full spoken sentence ready for text-to-speech. NEVER include slashes (\`/\`), medical abbreviations (\`OD\`, \`BD\`, \`TDS\`, \`QID\`, \`PRN\`, \`PC\`, \`AC\`), or raw unit symbols (\`mg\`, \`ml\`) inside \`translations\`. Write them out as natural spoken words instead: e.g., \`"satu biji selepas makan pada waktu pagi dan malam"\` NOT \`"1 biji / pagi & malam"\`.
 
 Return ONLY valid JSON matching this exact schema:
 {

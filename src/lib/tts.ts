@@ -42,21 +42,25 @@ const voicePriorities: Record<TtsLanguage, Array<(tag: string) => boolean>> = {
   ],
 };
 
-export function speakMedicationInstructions(
-  text: string,
-  language: TtsLanguage,
-  onError?: () => void,
-): boolean {
-  if (
-    typeof window === "undefined" ||
-    !window.speechSynthesis ||
-    typeof window.SpeechSynthesisUtterance !== "function" ||
-    !text.trim()
-  ) {
+export function stopSpeaking(): void {
+  window.speechSynthesis?.cancel();
+}
+
+// TTS engines can stumble on slashes ("1 biji / pagi") and odd spacing.
+// Replace slashes with a space, collapse runs of whitespace, and trim.
+function sanitizeTextForSpeech(text: string): string {
+  return text.replaceAll("/", " ").replace(/\s+/g, " ").trim();
+}
+
+// Speaks the utterance against the currently available voices. Kept as an
+// internal helper so the async voiceschanged wait can re-invoke it once the
+// browser finishes loading its voice list.
+function speakNow(text: string, language: TtsLanguage, onError?: () => void): boolean {
+  const synthesis = window.speechSynthesis;
+  if (!synthesis || typeof window.SpeechSynthesisUtterance !== "function") {
     return false;
   }
 
-  const synthesis = window.speechSynthesis;
   const locale = locales[language];
   const voices = synthesis.getVoices().map((voice) => ({
     voice,
@@ -71,16 +75,18 @@ export function speakMedicationInstructions(
     }
   }
 
-  const utterance = new window.SpeechSynthesisUtterance(text);
+  const utterance = new window.SpeechSynthesisUtterance(sanitizeTextForSpeech(text));
   if (selected) {
     utterance.voice = selected.voice;
     utterance.lang = selected.voice.lang.replaceAll("_", "-");
   } else {
     // No language-appropriate voice: leave utterance.voice unset so the
-    // browser/OS resolves its own engine from the locale.
+    // browser/OS resolves its own engine from the locale. If the engine
+    // cannot handle the locale either, utterance.onerror fires and the
+    // caller's onError callback reports the missing voice.
     utterance.lang = locale;
   }
-  utterance.rate = 0.82;
+  utterance.rate = 0.85;
   utterance.onerror = ({ error }) => {
     if (error !== "canceled" && error !== "interrupted") onError?.();
   };
@@ -91,6 +97,49 @@ export function speakMedicationInstructions(
   } catch {
     return false;
   }
+}
+
+export function speakMedicationInstructions(
+  text: string,
+  language: TtsLanguage,
+  onError?: () => void,
+): boolean {
+  if (
+    typeof window === "undefined" ||
+    !window.speechSynthesis ||
+    typeof window.SpeechSynthesisUtterance !== "function" ||
+    !text.trim()
+  ) {
+    return false;
+  }
+
+  // Always cancel ongoing speech so switching languages or tapping Play
+  // twice never queues or blocks the new utterance.
+  stopSpeaking();
+
+  const synthesis = window.speechSynthesis;
+  if (synthesis.getVoices().length > 0) {
+    return speakNow(text, language, onError);
+  }
+
+  // Chrome, Edge, and Android return [] until their voice list finishes
+  // loading. Wait for voiceschanged (with a 300ms timeout fallback) before
+  // speaking; only whichever fires first runs speakNow.
+  let done = false;
+  const fallback = setTimeout((): void => {
+    speakOnce();
+  }, 300);
+  const speakOnce = (): void => {
+    if (done) {
+      return;
+    }
+    done = true;
+    synthesis.removeEventListener("voiceschanged", speakOnce);
+    clearTimeout(fallback);
+    speakNow(text, language, onError);
+  };
+  synthesis.addEventListener("voiceschanged", speakOnce, { once: true });
+  return true;
 }
 
 export { speakMedicationInstructions as speakInstruction };
