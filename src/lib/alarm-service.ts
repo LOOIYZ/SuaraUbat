@@ -2,16 +2,19 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isObject } from "./scan-result";
 import type { ScheduledMedicine } from "./schedule-types";
+import { buildDoseKey } from "./dose-types";
 import {
   ALARM_SLOTS,
   createDefaultAlarmSettings,
   isAlarmSettings,
+  isValidTimeString,
   type AlarmSettings,
   type AlarmSlot,
   type DueMedicineItem,
   type DueReminderPayload,
   type ReminderScripts,
 } from "./alarm-types";
+import { AsyncMutex } from "./async-mutex";
 
 const ALARM_SLOT_LABELS: Record<AlarmSlot, { ms: string; zh: string; yue: string; ta: string }> = {
   morning: { ms: "pagi", zh: "早上", yue: "朝早", ta: "காலை" },
@@ -29,11 +32,21 @@ const globalWithAlarmFallback = globalThis as GlobalWithAlarmFallback;
 export interface AlarmRepository {
   getSettings(): Promise<AlarmSettings>;
   saveSettings(settings: AlarmSettings): Promise<AlarmSettings>;
+  applySlotPatches(patches: Record<string, Record<string, unknown>>): Promise<AlarmSettings>;
 }
 
-const alarmFilePath = path.join(process.cwd(), ".data", "alarms.json");
-
 export class JsonAlarmRepository implements AlarmRepository {
+  private readonly alarmFilePath: string;
+  // Serializes read–modify–write cycles within this process so concurrent
+  // requests cannot lose writes. Cross-instance consistency would require
+  // shared transactional storage.
+  private readonly mutex = new AsyncMutex();
+  private tempFileCounter = 0;
+
+  constructor(dataDirectory: string = path.join(process.cwd(), ".data")) {
+    this.alarmFilePath = path.join(dataDirectory, "alarms.json");
+  }
+
   async getSettings(): Promise<AlarmSettings> {
     if (globalWithAlarmFallback.__suaraubatAlarmsFallback) {
       return globalWithAlarmFallback.__suaraubatAlarmsFallback;
@@ -41,7 +54,7 @@ export class JsonAlarmRepository implements AlarmRepository {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await fs.readFile(alarmFilePath, "utf8"));
+      parsed = JSON.parse(await fs.readFile(this.alarmFilePath, "utf8"));
     } catch {
       return createDefaultAlarmSettings();
     }
@@ -54,18 +67,19 @@ export class JsonAlarmRepository implements AlarmRepository {
     const payload = JSON.stringify(settings, null, 2);
 
     try {
-      await fs.mkdir(path.dirname(alarmFilePath), { recursive: true });
+      await fs.mkdir(path.dirname(this.alarmFilePath), { recursive: true });
     } catch {
       // Read-only filesystem (e.g. serverless): the globalThis fallback above
       // already holds the settings, so the save is complete for this process.
       return settings;
     }
 
-    // Atomic write: readers never see a half-written settings file.
-    const tempPath = `${alarmFilePath}.${process.pid}.tmp`;
+    // Atomic write: readers never see a half-written settings file. The suffix
+    // is unique per write so concurrent in-process writes cannot collide.
+    const tempPath = `${this.alarmFilePath}.${process.pid}.${++this.tempFileCounter}.tmp`;
     try {
       await fs.writeFile(tempPath, payload);
-      await fs.rename(tempPath, alarmFilePath);
+      await fs.rename(tempPath, this.alarmFilePath);
     } catch (error) {
       // Windows/OneDrive commonly EPERM/EBUSY the rename while a sync client
       // holds the destination open; fall back to a direct non-atomic write.
@@ -75,7 +89,7 @@ export class JsonAlarmRepository implements AlarmRepository {
         return settings;
       }
       try {
-        await fs.writeFile(alarmFilePath, payload);
+        await fs.writeFile(this.alarmFilePath, payload);
       } catch {
         // Disk write failed; the in-memory fallback keeps this process consistent.
       } finally {
@@ -84,6 +98,40 @@ export class JsonAlarmRepository implements AlarmRepository {
     }
 
     return settings;
+  }
+
+  // The caller validates the patch shape first; this method performs the full
+  // read–merge–save cycle under the lock so concurrent PATCHes cannot lose
+  // each other's edits. Only the provided time/enabled fields are applied to
+  // each referenced slot; all other fields and slots keep their latest values.
+  async applySlotPatches(
+    patches: Record<string, Record<string, unknown>>,
+  ): Promise<AlarmSettings> {
+    return this.mutex.withLock(async () => {
+      const current = await this.getSettings();
+      const slots: Record<AlarmSlot, { slot: AlarmSlot; time: string; enabled: boolean }> = {
+        morning: { ...current.slots.morning },
+        afternoon: { ...current.slots.afternoon },
+        night: { ...current.slots.night },
+      };
+
+      for (const [key, patch] of Object.entries(patches)) {
+        if (key === "morning" || key === "afternoon" || key === "night") {
+          if (patch.time !== undefined && isValidTimeString(patch.time)) {
+            slots[key].time = patch.time;
+          }
+          if (patch.enabled !== undefined && typeof patch.enabled === "boolean") {
+            slots[key].enabled = patch.enabled;
+          }
+        }
+      }
+
+      return this.saveSettings({
+        timezone: current.timezone,
+        slots,
+        updatedAt: new Date().toISOString(),
+      });
+    });
   }
 }
 
@@ -94,6 +142,16 @@ export type MalaysiaTimeParts = {
   minute: number;
   nowMYT: string;
 };
+
+// Derives the previous Malaysia calendar date ("YYYY-MM-DD") from a moment in
+// time, using MYT Y/M/D arithmetic rather than UTC day subtraction.
+export function getPreviousMalaysiaDateString(now: Date): string {
+  const today = getMalaysiaTimeParts(now).nowMYT.slice(0, 10);
+  const [year, month, day] = today.split("-").map((part) => Number.parseInt(part, 10));
+  const yesterday = new Date(Date.UTC(year, month - 1, day - 1));
+  const pad = (value: number) => `${value}`.padStart(2, "0");
+  return `${yesterday.getUTCFullYear()}-${pad(yesterday.getUTCMonth() + 1)}-${pad(yesterday.getUTCDate())}`;
+}
 
 const mytFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kuala_Lumpur",
@@ -128,8 +186,16 @@ export function getMalaysiaTimeParts(now: Date): MalaysiaTimeParts {
   };
 }
 
-function sanitizeForTts(text: string): string {
+// Medicine names may carry slashes ("Metformin 500mg / Glucophage") that a
+// voice would read aloud as the word "slash"; replace them with spaces.
+function sanitizeMedicineName(text: string): string {
   return text.replaceAll("/", " ").replace(/\s+/g, " ").trim();
+}
+
+// Dosage text keeps "/" — fractional doses like "1/2 biji" must be spoken as
+// "half", not mangled into "1 2 biji".
+function sanitizeDosageAmount(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }
 
 export function buildReminderScripts(
@@ -140,16 +206,28 @@ export function buildReminderScripts(
 
   const list = {
     ms: medicines
-      .map((medicine) => `${sanitizeForTts(medicine.medicineName)} sebanyak ${sanitizeForTts(medicine.dosageAmount)}`)
+      .map(
+        (medicine) =>
+          `${sanitizeMedicineName(medicine.medicineName)} sebanyak ${sanitizeDosageAmount(medicine.dosageAmount)}`,
+      )
       .join(", "),
     zh: medicines
-      .map((medicine) => `${sanitizeForTts(medicine.medicineName)} ${sanitizeForTts(medicine.dosageAmount)}`)
+      .map(
+        (medicine) =>
+          `${sanitizeMedicineName(medicine.medicineName)} ${sanitizeDosageAmount(medicine.dosageAmount)}`,
+      )
       .join("、"),
     yue: medicines
-      .map((medicine) => `${sanitizeForTts(medicine.medicineName)} ${sanitizeForTts(medicine.dosageAmount)}`)
+      .map(
+        (medicine) =>
+          `${sanitizeMedicineName(medicine.medicineName)} ${sanitizeDosageAmount(medicine.dosageAmount)}`,
+      )
       .join("、"),
     ta: medicines
-      .map((medicine) => `${sanitizeForTts(medicine.medicineName)} ${sanitizeForTts(medicine.dosageAmount)}`)
+      .map(
+        (medicine) =>
+          `${sanitizeMedicineName(medicine.medicineName)} ${sanitizeDosageAmount(medicine.dosageAmount)}`,
+      )
       .join(", "),
   };
 
@@ -165,9 +243,18 @@ export type DueRemindersOptions = {
   now?: Date;
   windowMinutes?: number;
   simulateSlot?: AlarmSlot;
-  /** Dose keys already marked taken today; those medicines stop firing reminders. */
-  takenDoseKeys?: ReadonlySet<string>;
+  /**
+   * Dose logs already marked taken, keyed by their MYT calendar date
+   * ("YYYY-MM-DD"). A medicine whose dose for the alarm's occurrence date is
+   * taken stops firing reminders — including occurrences that started shortly
+   * before midnight.
+   */
+  doseLogsByDate?: ReadonlyMap<string, ReadonlyArray<{ key: string }>>;
 };
+
+function takenKeysFor(logsByDate: ReadonlyMap<string, ReadonlyArray<{ key: string }>> | undefined, date: string): ReadonlySet<string> {
+  return new Set((logsByDate?.get(date) ?? []).map((log) => log.key));
+}
 
 export function getDueReminders(
   settings: AlarmSettings,
@@ -180,35 +267,21 @@ export function getDueReminders(
   const { hour, minute, nowMYT } = getMalaysiaTimeParts(now);
   const nowMinutes = hour * 60 + minute;
   const todayDate = nowMYT.slice(0, 10);
+  const previousDate = getPreviousMalaysiaDateString(now);
 
   const dueReminders: DueReminderPayload[] = [];
 
   for (const slot of ALARM_SLOTS) {
-    let slotMedicines: DueMedicineItem[] = medicines
-      .filter((medicine) => medicine.slots.includes(slot))
-      .map((medicine) => ({
-        id: medicine.id,
-        medicineName: medicine.medicineName,
-        dosageAmount: medicine.dosageAmount,
-        mealRelation: medicine.mealRelation,
-      }));
-    if (options?.takenDoseKeys) {
-      slotMedicines = slotMedicines.filter(
-        (medicine) => !options.takenDoseKeys?.has(`${todayDate}_${medicine.id}_${slot}`),
-      );
-    }
-    if (slotMedicines.length === 0) {
-      // Never return an empty reminder: skip slots with no (untaken) medicines.
-      continue;
-    }
-
     const config = settings.slots[slot];
+    const simulate = options?.simulateSlot === slot;
 
-    if (options?.simulateSlot) {
+    // In normal mode, decide which calendar date this alarm occurrence belongs
+    // to. If the window wraps midnight — the scheduled clock time is later
+    // than the current clock time — the occurrence started on the previous
+    // MYT date. simulateSlot bypasses time and enabled checks and uses today.
+    let occurrenceDate = todayDate;
+    if (simulate) {
       // Simulation bypasses both the time window and the enabled check.
-      if (slot !== options.simulateSlot) {
-        continue;
-      }
     } else {
       if (!config.enabled) {
         continue;
@@ -224,6 +297,35 @@ export function getDueReminders(
       if (diff < 0 || diff > windowMinutes) {
         continue;
       }
+
+      if (scheduledMinutes > nowMinutes) {
+        occurrenceDate = previousDate;
+      }
+    }
+
+    if (options?.simulateSlot && !simulate) {
+      continue;
+    }
+
+    const takenKeys = options?.doseLogsByDate
+      ? takenKeysFor(options.doseLogsByDate, occurrenceDate)
+      : undefined;
+    let slotMedicines: DueMedicineItem[] = medicines
+      .filter((medicine) => medicine.slots.includes(slot))
+      .map((medicine) => ({
+        id: medicine.id,
+        medicineName: medicine.medicineName,
+        dosageAmount: medicine.dosageAmount,
+        mealRelation: medicine.mealRelation,
+      }));
+    if (takenKeys) {
+      slotMedicines = slotMedicines.filter(
+        (medicine) => !takenKeys.has(buildDoseKey(occurrenceDate, medicine.id, slot)),
+      );
+    }
+    if (slotMedicines.length === 0) {
+      // Never return an empty reminder: skip slots with no (untaken) medicines.
+      continue;
     }
 
     dueReminders.push({

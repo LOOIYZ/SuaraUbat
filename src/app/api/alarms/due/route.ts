@@ -1,7 +1,11 @@
 import { NextRequest } from "next/server";
 import { isAlarmSlot } from "../../../../lib/alarm-types";
 import { alarmRepository, getDueReminders } from "../../../../lib/alarm-service";
-import { doseRepository, getMalaysiaDateString } from "../../../../lib/dose-service";
+import {
+  doseRepository,
+  getMalaysiaDateString,
+  getPreviousMalaysiaDateString,
+} from "../../../../lib/dose-service";
 import { scheduleRepository } from "../../../../lib/schedule-route-helpers";
 
 export const dynamic = "force-dynamic";
@@ -38,16 +42,29 @@ export async function GET(request: NextRequest): Promise<Response> {
     windowMinutes = parsed;
   }
 
-  const [settings, medicines, todayDoseLogs] = await Promise.all([
+  // One captured moment drives every Asia/Kuala_Lumpur calculation in this
+  // request, so logs and reminder logic can never disagree about "today".
+  const now = new Date();
+  const todayDate = getMalaysiaDateString(now);
+  const previousDate = getPreviousMalaysiaDateString(now);
+
+  // An alarm whose window wraps midnight belongs to yesterday's occurrence,
+  // so logs for both dates must be available to the due calculation.
+  const [settings, medicines, todayLogs, previousLogs] = await Promise.all([
     alarmRepository.getSettings(),
     scheduleRepository.list(),
-    doseRepository.listByDate(getMalaysiaDateString()),
+    doseRepository.listByDate(todayDate),
+    doseRepository.listByDate(previousDate),
   ]);
 
   const { nowMYT, dueReminders } = getDueReminders(settings, medicines, {
+    now,
     windowMinutes,
     simulateSlot,
-    takenDoseKeys: new Set(todayDoseLogs.map((log) => log.key)),
+    doseLogsByDate: new Map([
+      [todayDate, todayLogs],
+      [previousDate, previousLogs],
+    ]),
   });
 
   return json({ nowMYT, dueReminders });

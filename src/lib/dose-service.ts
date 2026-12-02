@@ -2,7 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isDoseLog, buildDoseKey, type DailyDoseSummary, type DoseLog } from "./dose-types";
 import { isScheduleSlot, type ScheduleSlot, type ScheduledMedicine } from "./schedule-types";
-import { getMalaysiaTimeParts } from "./alarm-service";
+import { getMalaysiaTimeParts, getPreviousMalaysiaDateString } from "./alarm-service";
+import { AsyncMutex } from "./async-mutex";
 
 const recurringSlots: readonly ScheduleSlot[] = ["morning", "afternoon", "night"];
 
@@ -29,9 +30,18 @@ export interface DoseRepository {
   unmarkTaken(input: { date: string; medicineId: string; slot: ScheduleSlot }): Promise<boolean>;
 }
 
-const doseFilePath = path.join(process.cwd(), ".data", "doses.json");
-
 export class JsonDoseRepository implements DoseRepository {
+  private readonly doseFilePath: string;
+  // Serializes read–modify–write cycles within this process so concurrent
+  // requests cannot lose writes. Cross-instance consistency would require
+  // shared transactional storage.
+  private readonly mutex = new AsyncMutex();
+  private tempFileCounter = 0;
+
+  constructor(dataDirectory: string = path.join(process.cwd(), ".data")) {
+    this.doseFilePath = path.join(dataDirectory, "doses.json");
+  }
+
   async listByDate(date: string): Promise<DoseLog[]> {
     return (await this.readAll()).filter((log) => log.date === date);
   }
@@ -41,25 +51,27 @@ export class JsonDoseRepository implements DoseRepository {
     medicineId: string;
     slot: ScheduleSlot;
   }): Promise<{ log: DoseLog; alreadyTaken: boolean }> {
-    const logs = await this.readAll();
-    const key = buildDoseKey(input.date, input.medicineId, input.slot);
-    const existing = logs.find((log) => log.key === key);
-    if (existing) {
-      // Idempotent: never duplicate or refresh an already-taken dose.
-      return { log: existing, alreadyTaken: true };
-    }
+    return this.mutex.withLock(async () => {
+      const logs = await this.readAll();
+      const key = buildDoseKey(input.date, input.medicineId, input.slot);
+      const existing = logs.find((log) => log.key === key);
+      if (existing) {
+        // Idempotent: never duplicate or refresh an already-taken dose.
+        return { log: existing, alreadyTaken: true };
+      }
 
-    const log: DoseLog = {
-      key,
-      date: input.date,
-      medicineId: input.medicineId,
-      slot: input.slot,
-      status: "taken",
-      takenAt: new Date().toISOString(),
-    };
-    logs.push(log);
-    await this.writeAll(logs);
-    return { log, alreadyTaken: false };
+      const log: DoseLog = {
+        key,
+        date: input.date,
+        medicineId: input.medicineId,
+        slot: input.slot,
+        status: "taken",
+        takenAt: new Date().toISOString(),
+      };
+      logs.push(log);
+      await this.writeAll(logs);
+      return { log, alreadyTaken: false };
+    });
   }
 
   async unmarkTaken(input: {
@@ -67,14 +79,16 @@ export class JsonDoseRepository implements DoseRepository {
     medicineId: string;
     slot: ScheduleSlot;
   }): Promise<boolean> {
-    const logs = await this.readAll();
-    const key = buildDoseKey(input.date, input.medicineId, input.slot);
-    const next = logs.filter((log) => log.key !== key);
-    if (next.length === logs.length) {
-      return false;
-    }
-    await this.writeAll(next);
-    return true;
+    return this.mutex.withLock(async () => {
+      const logs = await this.readAll();
+      const key = buildDoseKey(input.date, input.medicineId, input.slot);
+      const next = logs.filter((log) => log.key !== key);
+      if (next.length === logs.length) {
+        return false;
+      }
+      await this.writeAll(next);
+      return true;
+    });
   }
 
   private async readAll(): Promise<DoseLog[]> {
@@ -84,7 +98,7 @@ export class JsonDoseRepository implements DoseRepository {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await fs.readFile(doseFilePath, "utf8"));
+      parsed = JSON.parse(await fs.readFile(this.doseFilePath, "utf8"));
     } catch {
       return [];
     }
@@ -100,18 +114,19 @@ export class JsonDoseRepository implements DoseRepository {
     const payload = JSON.stringify(logs, null, 2);
 
     try {
-      await fs.mkdir(path.dirname(doseFilePath), { recursive: true });
+      await fs.mkdir(path.dirname(this.doseFilePath), { recursive: true });
     } catch {
       // Read-only filesystem (e.g. serverless): the globalThis fallback above
       // already holds the logs, so the write is complete for this process.
       return;
     }
 
-    // Atomic write: readers never see a half-written log file.
-    const tempPath = `${doseFilePath}.${process.pid}.tmp`;
+    // Atomic write: readers never see a half-written log file. The suffix is
+    // unique per write so concurrent in-process writes cannot collide.
+    const tempPath = `${this.doseFilePath}.${process.pid}.${++this.tempFileCounter}.tmp`;
     try {
       await fs.writeFile(tempPath, payload);
-      await fs.rename(tempPath, doseFilePath);
+      await fs.rename(tempPath, this.doseFilePath);
     } catch (error) {
       // Windows/OneDrive commonly EPERM/EBUSY the rename while a sync client
       // holds the destination open; fall back to a direct non-atomic write.
@@ -121,7 +136,7 @@ export class JsonDoseRepository implements DoseRepository {
         return;
       }
       try {
-        await fs.writeFile(doseFilePath, payload);
+        await fs.writeFile(this.doseFilePath, payload);
       } catch {
         // Disk write failed; the in-memory fallback keeps this process consistent.
       } finally {
@@ -169,4 +184,4 @@ export function buildDailyDoseSummary(
 }
 
 // isScheduleSlot is re-exported for convenience by API route files.
-export { isScheduleSlot };
+export { isScheduleSlot, getPreviousMalaysiaDateString };

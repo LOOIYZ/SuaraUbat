@@ -1,5 +1,5 @@
 import { isObject } from "../../../lib/scan-result";
-import { isAlarmSlot, isValidTimeString, type AlarmSettings, type SlotAlarmConfig } from "../../../lib/alarm-types";
+import { isAlarmSlot, isValidTimeString } from "../../../lib/alarm-types";
 import { alarmRepository } from "../../../lib/alarm-service";
 
 export const dynamic = "force-dynamic";
@@ -10,17 +10,6 @@ function json(body: Record<string, unknown>, status = 200): Response {
 
 function errorJson(message: string, status: number): Response {
   return json({ error: message }, status);
-}
-
-function applySlotPatch(existing: SlotAlarmConfig, patch: Record<string, unknown>): SlotAlarmConfig {
-  return {
-    slot: existing.slot,
-    time: patch.time !== undefined && isValidTimeString(patch.time) ? patch.time : existing.time,
-    enabled:
-      patch.enabled !== undefined && typeof patch.enabled === "boolean"
-        ? patch.enabled
-        : existing.enabled,
-  };
 }
 
 export async function GET(): Promise<Response> {
@@ -67,25 +56,16 @@ export async function PATCH(request: Request): Promise<Response> {
     }
   }
 
-  const existing: AlarmSettings = await alarmRepository.getSettings();
-
-  // Deep-merge: untouched slots and untouched fields keep their current values.
-  const next: AlarmSettings = {
-    ...existing,
-    slots: {
-      morning: existing.slots.morning,
-      afternoon: existing.slots.afternoon,
-      night: existing.slots.night,
-    },
-    updatedAt: new Date().toISOString(),
-  };
-
+  // The repository merges the validated patches onto the latest settings under
+  // its write lock, so concurrent PATCHes cannot overwrite each other.
+  // Every entry above has passed isObject + field validation, so the value
+  // shape is narrowed from unknown to a slot patch record here.
+  const validatedPatches: Record<string, Record<string, unknown>> = {};
   for (const [key, patch] of Object.entries(slotPatches)) {
     if (isAlarmSlot(key) && isObject(patch)) {
-      next.slots[key] = applySlotPatch(next.slots[key], patch);
+      validatedPatches[key] = patch;
     }
   }
-
-  const alarms = await alarmRepository.saveSettings(next);
+  const alarms = await alarmRepository.applySlotPatches(validatedPatches);
   return json({ alarms });
 }

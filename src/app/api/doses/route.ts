@@ -58,10 +58,7 @@ export async function POST(request: Request): Promise<Response> {
     return errorJson("medicineId must be a non-empty string.", 400);
   }
   if (!isScheduleSlot(slot)) {
-    return errorJson(
-      "slot must be one of: morning, afternoon, evening, night, as_needed.",
-      400,
-    );
+    return errorJson("slot must be one of: morning, afternoon, night, as_needed.", 400);
   }
 
   let date: string;
@@ -98,10 +95,7 @@ export async function DELETE(request: NextRequest): Promise<Response> {
 
   const slot = searchParams.get("slot");
   if (slot === null || !isScheduleSlot(slot)) {
-    return errorJson(
-      "slot must be one of: morning, afternoon, evening, night, as_needed.",
-      400,
-    );
+    return errorJson("slot must be one of: morning, afternoon, night, as_needed.", 400);
   }
 
   const rawDate = searchParams.get("date");
