@@ -465,36 +465,38 @@ async function testScanFinishReason() {
 // ---------------------------------------------------------------------------
 // Test 8 — Cantonese never plays through a Mandarin voice
 // ---------------------------------------------------------------------------
-async function testCantoneseVoiceSelection({ tts }) {
-  const makeVoice = (lang) => ({ lang, name: `Mock ${lang}` });
+const makeVoice = (lang) => ({ lang, name: `Mock ${lang}` });
 
-  // Installs a mock window.speechSynthesis + SpeechSynthesisUtterance and
-  // records everything spoken. The default list can be mutated afterwards
-  // to simulate deferred voice loading.
-  function setupWindow(voices) {
-    const spoken = [];
-    const utterances = [];
-    const listeners = [];
-    class MockUtterance {
-      constructor(text) {
-        this.text = text;
-        utterances.push(this);
-      }
+// Installs a mock window.speechSynthesis + SpeechSynthesisUtterance and
+// records every utterance submitted to speak(). The default voice list can
+// be mutated afterwards to simulate deferred voice loading, and
+// dispatchVoicesChanged() fires the captured voiceschanged listeners.
+function mockSpeechSynthesis(voices) {
+  const spoken = [];
+  const utterances = [];
+  const listeners = new Set();
+  class MockUtterance {
+    constructor(text) {
+      this.text = text;
+      utterances.push(this);
     }
-    const synthesis = {
-      _voices: voices,
-      getVoices: () => synthesis._voices,
-      speak: (utterance) => spoken.push(utterance),
-      cancel: () => {},
-      addEventListener: (type, listener) => listeners.push(listener),
-      removeEventListener: () => {},
-    };
-    globalThis.window = { speechSynthesis: synthesis, SpeechSynthesisUtterance: MockUtterance };
-    return { spoken, utterances, listeners, synthesis };
   }
+  const synthesis = {
+    _voices: voices,
+    getVoices: () => synthesis._voices,
+    speak: (utterance) => spoken.push(utterance),
+    cancel: () => {},
+    addEventListener: (type, listener) => listeners.add(listener),
+    removeEventListener: (type, listener) => listeners.delete(listener),
+  };
+  globalThis.window = { speechSynthesis: synthesis, SpeechSynthesisUtterance: MockUtterance };
+  const dispatchVoicesChanged = () => listeners.forEach((listener) => listener());
+  return { spoken, utterances, synthesis, dispatchVoicesChanged };
+}
 
+async function testCantoneseVoiceSelection({ tts }) {
   const trySpeak = (language, voices) => {
-    const ctx = setupWindow(voices);
+    const ctx = mockSpeechSynthesis(voices);
     let failures = 0;
     const started = tts.speakMedicationInstructions("食一粒藥。", language, () => {
       failures += 1;
@@ -543,19 +545,19 @@ async function testCantoneseVoiceSelection({ tts }) {
 
     // Deferred voice loading: the list starts empty, then voiceschanged
     // delivers only zh-CN. Same rule applies when the wait resolves.
-    const deferred = setupWindow([]);
+    const deferred = mockSpeechSynthesis([]);
     let deferredFailures = 0;
     const deferredStarted = tts.speakMedicationInstructions("食一粒藥。", "yue", () => {
       deferredFailures += 1;
     });
     assert.equal(deferredStarted, true, "deferred load must still report the call as started");
     deferred.synthesis._voices = [makeVoice("zh-CN")];
-    deferred.listeners.forEach((listener) => listener());
+    deferred.dispatchVoicesChanged();
     assert.equal(deferredFailures, 1, "deferred load with only zh-CN must signal one failure");
     assert.equal(deferred.spoken.length, 0, "deferred load with only zh-CN must never call speak()");
 
     // Timeout fallback: the voice list never loads at all.
-    const timedOut = setupWindow([]);
+    const timedOut = mockSpeechSynthesis([]);
     let timeoutFailures = 0;
     tts.speakMedicationInstructions("食一粒藥。", "yue", () => {
       timeoutFailures += 1;
@@ -565,7 +567,7 @@ async function testCantoneseVoiceSelection({ tts }) {
     assert.equal(timedOut.spoken.length, 0, "voices that never load must never call speak()");
 
     // Spoken text keeps numeric fractions but collapses list slashes.
-    const fractionCtx = setupWindow([makeVoice("zh-CN")]);
+    const fractionCtx = mockSpeechSynthesis([makeVoice("zh-CN")]);
     const fractionStarted = tts.speakInstruction("satu 1/2 biji selepas makan / waktu pagi", "zh");
     assert.equal(fractionStarted, true);
     assert.equal(fractionCtx.utterances.length, 1);
@@ -576,7 +578,7 @@ async function testCantoneseVoiceSelection({ tts }) {
     );
 
     // Spaced fractions ("1 / 2") are compacted back to "1/2".
-    const spacedCtx = setupWindow([makeVoice("zh-CN")]);
+    const spacedCtx = mockSpeechSynthesis([makeVoice("zh-CN")]);
     tts.speakInstruction("makan 1 / 2 biji", "zh");
     assert.equal(
       spacedCtx.utterances[0].text,
@@ -585,11 +587,81 @@ async function testCantoneseVoiceSelection({ tts }) {
     );
 
     // A trailing slash or plain list slash is still stripped.
-    const slashCtx = setupWindow([makeVoice("zh-CN")]);
+    const slashCtx = mockSpeechSynthesis([makeVoice("zh-CN")]);
     tts.speakInstruction("pagi/ malam", "zh");
     assert.equal(slashCtx.utterances[0].text, "pagi malam", "non-fraction slashes must still become spaces");
   } finally {
     delete globalThis.window;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 9 — canceling or superseding a voice-load wait never speaks stale text
+// ---------------------------------------------------------------------------
+async function testStalePlaybackCancellation({ tts }) {
+  try {
+    // 1. Cancel before voices load: the canceled instruction must never
+    //    speak, not via voiceschanged nor the timeout fallback.
+    const canceled = mockSpeechSynthesis([]);
+    let canceledFailures = 0;
+    tts.speakMedicationInstructions("arahan lama", "zh", () => {
+      canceledFailures += 1;
+    });
+    tts.stopSpeaking();
+    canceled.synthesis._voices = [makeVoice("zh-CN")];
+    canceled.dispatchVoicesChanged();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(canceled.spoken.length, 0, "a canceled request must never call speak()");
+    assert.equal(canceledFailures, 0, "a canceled request must never report an error");
+
+    // 2. Latest request wins: two requests while loading, only the second
+    //    speaks once voices arrive.
+    const superseded = mockSpeechSynthesis([]);
+    let supersededFailures = 0;
+    const trackFailures = () => {
+      supersededFailures += 1;
+    };
+    tts.speakMedicationInstructions("arahan pertama", "zh", trackFailures);
+    tts.speakMedicationInstructions("arahan kedua", "zh", trackFailures);
+    superseded.synthesis._voices = [makeVoice("zh-CN")];
+    superseded.dispatchVoicesChanged();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(superseded.spoken.length, 1, "only the latest request may speak");
+    assert.equal(superseded.spoken[0].text, "arahan kedua", "the latest instruction must be the one spoken");
+    assert.equal(superseded.utterances.length, 1, "no utterance may be created for the superseded request");
+    assert.equal(supersededFailures, 0, "a superseded request must not report an error");
+
+    // 3. An immediate request supersedes a pending one: the latest speaks
+    //    right away, and the stale voiceschanged listener stays silent.
+    const immediate = mockSpeechSynthesis([]);
+    tts.speakMedicationInstructions("arahan tertunda", "zh");
+    immediate.synthesis._voices = [makeVoice("zh-CN")]; // no voiceschanged yet
+    tts.speakMedicationInstructions("arahan terkini", "zh");
+    assert.equal(immediate.spoken.length, 1, "the immediate request must speak right away");
+    assert.equal(immediate.spoken[0].text, "arahan terkini");
+    immediate.dispatchVoicesChanged();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(immediate.spoken.length, 1, "the stale listener must not add another utterance");
+
+    // 4. The timeout still completes the active request when
+    //    voiceschanged never fires.
+    const timedOutActive = mockSpeechSynthesis([]);
+    let activeFailures = 0;
+    tts.speakMedicationInstructions("arahan timeout", "zh", () => {
+      activeFailures += 1;
+    });
+    timedOutActive.synthesis._voices = [makeVoice("zh-CN")]; // available but no event
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(timedOutActive.spoken.length, 1, "the timeout fallback must speak the active request");
+    assert.equal(timedOutActive.spoken[0].text, "arahan timeout");
+    assert.equal(activeFailures, 0, "a successful timeout playback must not report an error");
+    timedOutActive.dispatchVoicesChanged();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(timedOutActive.spoken.length, 1, "a late voiceschanged after the timeout must not duplicate playback");
+  } finally {
+    delete globalThis.window;
+    // Clear any leftover module-level pending request between tests.
+    tts.stopSpeaking();
   }
 }
 
@@ -615,6 +687,7 @@ async function main() {
     ["frequencyPerDay normalization", () => testFrequencyNormalization({ scanResult })],
     ["scan finish_reason rejection", () => testScanFinishReason()],
     ["Cantonese voice selection", () => testCantoneseVoiceSelection({ tts })],
+    ["stale playback cancellation", () => testStalePlaybackCancellation({ tts })],
   ];
 
   let failures = 0;

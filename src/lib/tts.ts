@@ -42,7 +42,31 @@ const voicePriorities: Record<TtsLanguage, Array<(tag: string) => boolean>> = {
   ],
 };
 
+// A pending voice-load request. At most one exists at a time: a new
+// playback request or stopSpeaking() clears it first, so a stale listener
+// or timeout can never speak a superseded instruction.
+type PendingRequest = {
+  // Silent cleanup: removes the voiceschanged listener and clears the
+  // timeout without speaking or reporting an error.
+  dispose: () => void;
+};
+
+let pending: PendingRequest | undefined;
+
+function clearPending(): void {
+  const request = pending;
+  pending = undefined;
+  request?.dispose();
+}
+
 export function stopSpeaking(): void {
+  // Clear the pending wait first: the browser's cancel() only stops speech
+  // already submitted, and the pending listener/timeout would otherwise
+  // speak the canceled instruction once voices load.
+  clearPending();
+  if (typeof window === "undefined") {
+    return;
+  }
   window.speechSynthesis?.cancel();
 }
 
@@ -130,8 +154,9 @@ export function speakMedicationInstructions(
     return false;
   }
 
-  // Always cancel ongoing speech so switching languages or tapping Play
-  // twice never queues or blocks the new utterance.
+  // Always cancel pending waits and ongoing speech so switching languages
+  // or tapping Play twice never queues or blocks the new utterance. The
+  // latest request replaces the previous one, silently.
   stopSpeaking();
 
   const synthesis = window.speechSynthesis;
@@ -141,21 +166,35 @@ export function speakMedicationInstructions(
 
   // Chrome, Edge, and Android return [] until their voice list finishes
   // loading. Wait for voiceschanged (with a 300ms timeout fallback) before
-  // speaking; only whichever fires first runs speakNow.
-  let done = false;
-  const fallback = setTimeout((): void => {
-    speakOnce();
-  }, 300);
-  const speakOnce = (): void => {
-    if (done) {
+  // speaking. The listener and timeout share one completion path that
+  // checks the request is still current, so only the first of them to fire
+  // speaks, and a cleared (superseded or canceled) request stays silent.
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = (): void => {
+    if (pending !== request || settled) {
       return;
     }
-    done = true;
-    synthesis.removeEventListener("voiceschanged", speakOnce);
-    clearTimeout(fallback);
+    settled = true;
+    pending = undefined;
+    synthesis.removeEventListener("voiceschanged", finish);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
     speakNow(text, language, onError);
   };
-  synthesis.addEventListener("voiceschanged", speakOnce, { once: true });
+  const request: PendingRequest = {
+    dispose: (): void => {
+      settled = true;
+      synthesis.removeEventListener("voiceschanged", finish);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    },
+  };
+  pending = request;
+  timer = setTimeout(finish, 300);
+  synthesis.addEventListener("voiceschanged", finish, { once: true });
   return true;
 }
 
