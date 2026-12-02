@@ -32,25 +32,27 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Models sometimes return frequencyPerDay as a numeric string ("2") or drift
-// slightly outside the expected set; coerce and clamp to a valid integer 0..6.
+// Models sometimes return frequencyPerDay as a numeric string ("2"). Accept
+// only the integers 0–4 and their exact string forms after trimming; anything
+// else is invalid so the scan route takes its invalid-result path. 0 stays
+// valid for explicitly as-needed (PRN) doses; invalid values are never
+// coerced into 0 or any other frequency.
 function normalizeFrequencyPerDay(value: unknown): number | undefined {
   let numeric: number;
   if (typeof value === "number") {
     numeric = value;
-  } else if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
-    numeric = Number(value);
+  } else if (typeof value === "string" && value.trim() !== "") {
+    const trimmed = value.trim();
+    // Only exact decimal integer spellings pass; "2.5" and "1e1" must not.
+    if (!/^[+-]?\d+$/.test(trimmed)) {
+      return undefined;
+    }
+    numeric = Number(trimmed);
   } else {
     return undefined;
   }
 
-  if (!Number.isFinite(numeric)) {
-    return undefined;
-  }
-  const clamped = Math.round(Math.min(6, Math.max(0, numeric)));
-  return frequencies.includes(clamped as (typeof frequencies)[number])
-    ? clamped
-    : undefined;
+  return frequencies.includes(numeric as (typeof frequencies)[number]) ? numeric : undefined;
 }
 
 export function isScanResult(value: unknown): value is ScanResult {

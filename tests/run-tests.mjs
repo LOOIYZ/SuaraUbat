@@ -34,12 +34,12 @@ async function compileTypeScript() {
     "src/lib/alarm-types.ts",
     "src/lib/alarm-service.ts",
     "src/lib/async-mutex.ts",
-    "src/lib/dose-types.ts",
-    "src/lib/dose-service.ts",
-    "src/lib/schedule-types.ts",
-    "src/lib/schedule-route-helpers.ts",
-    "src/lib/scan-result.ts",
-    "src/app/api/doses/route.ts",
+      "src/lib/dose-types.ts",
+      "src/lib/dose-service.ts",
+      "src/lib/schedule-types.ts",
+      "src/lib/schedule-route-helpers.ts",
+      "src/lib/scan-result.ts",
+      "src/app/api/doses/route.ts",
   ], { cwd: repoRoot });
   if (status !== 0) {
     throw new Error(`tsc failed (status ${status}): ${stderr}`);
@@ -300,6 +300,55 @@ class NextRequestShim extends Request {
 }
 
 // ---------------------------------------------------------------------------
+// Test 6 — frequencyPerDay accepts only integers 0–4 and exact string forms
+// ---------------------------------------------------------------------------
+async function testFrequencyNormalization({ scanResult }) {
+  const baseScan = {
+    medicineName: "Paracetamol 500mg",
+    dosageAmount: "1 biji",
+    frequencyPerDay: 2,
+    timingSlots: ["morning", "night"],
+    mealRelation: "after_meal",
+    translations: { ms: "ms text", zh: "zh text", yue: "yue text", ta: "ta text" },
+    warnings: "",
+    needsReview: false,
+    reviewReason: null,
+  };
+
+  const scanWith = (frequencyPerDay) => ({ ...baseScan, frequencyPerDay });
+
+  // Valid: integers 0..4 and their exact trimmed string spellings.
+  const validCases = [0, "0", 2, " 2 ", 4];
+  for (const value of validCases) {
+    const normalized = scanResult.normalizeScanResult(scanWith(value));
+    assert.ok(normalized, `frequencyPerDay ${JSON.stringify(value)} should be valid`);
+    const expected = typeof value === "string" ? Number(value.trim()) : value;
+    assert.equal(normalized.frequencyPerDay, expected);
+    assert.equal(normalized.needsReview, false);
+  }
+
+  // Explicit 0 (as-needed PRN dose) stays valid and is not "fixed up".
+  const prn = scanResult.normalizeScanResult(scanWith(0));
+  assert.equal(prn.frequencyPerDay, 0);
+
+  // Invalid: never normalized into a successful scan with needsReview: false.
+  const invalidCases = [-1, 2.5, "2.5", 5, "", null];
+  for (const value of invalidCases) {
+    const normalized = scanResult.normalizeScanResult(scanWith(value));
+    assert.equal(
+      normalized,
+      undefined,
+      `frequencyPerDay ${JSON.stringify(value)} must be rejected, got: ${JSON.stringify(normalized)}`,
+    );
+    assert.equal(
+      scanResult.isScanResult(scanWith(value)),
+      false,
+      `isScanResult must reject frequencyPerDay ${JSON.stringify(value)}`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
 async function main() {
@@ -309,6 +358,7 @@ async function main() {
   const alarmService = await import(pathToFileURL(path.join(buildDir, "lib/alarm-service.js")).href);
   const doseService = await import(pathToFileURL(path.join(buildDir, "lib/dose-service.js")).href);
   const alarmTypes = await import(pathToFileURL(path.join(buildDir, "lib/alarm-types.js")).href);
+  const scanResult = await import(pathToFileURL(path.join(buildDir, "lib/scan-result.js")).href);
 
   const tests = [
     ["fractional dosage in reminder scripts", () => testFractionalDosage(alarmService)],
@@ -316,6 +366,7 @@ async function main() {
     ["concurrent alarm patches", () => testConcurrentAlarmPatches(alarmService)],
     ["midnight taken suppression", () => testMidnightSuppression({ ...alarmService, ...alarmTypes })],
     ["doses slot validation", () => testDosesSlotValidation({ imports: null })],
+    ["frequencyPerDay normalization", () => testFrequencyNormalization({ scanResult })],
   ];
 
   let failures = 0;
