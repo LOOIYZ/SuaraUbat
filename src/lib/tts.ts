@@ -46,10 +46,19 @@ export function stopSpeaking(): void {
   window.speechSynthesis?.cancel();
 }
 
-// TTS engines can stumble on slashes ("1 biji / pagi") and odd spacing.
-// Replace slashes with a space, collapse runs of whitespace, and trim.
+// TTS engines can stumble on list slashes ("1 biji / pagi") and odd spacing.
+// Replace those slashes with a space and collapse whitespace — but keep
+// numeric fractions ("1/2 biji") intact so half tablets are spoken as a
+// fraction, not as "1 2".
 function sanitizeTextForSpeech(text: string): string {
-  return text.replaceAll("/", " ").replace(/\s+/g, " ").trim();
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    // Compact spaced fractions ("1 / 2") before the slash cleanup below.
+    .replace(/(\d)\s*\/\s*(?=\d)/g, "$1/")
+    .replace(/(?<!\d)\/|\/(?!\d)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 // Speaks the utterance against the currently available voices. Kept as an

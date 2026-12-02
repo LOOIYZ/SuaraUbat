@@ -563,6 +563,31 @@ async function testCantoneseVoiceSelection({ tts }) {
     await new Promise((resolve) => setTimeout(resolve, 400));
     assert.equal(timeoutFailures, 1, "voices that never load must signal one failure");
     assert.equal(timedOut.spoken.length, 0, "voices that never load must never call speak()");
+
+    // Spoken text keeps numeric fractions but collapses list slashes.
+    const fractionCtx = setupWindow([makeVoice("zh-CN")]);
+    const fractionStarted = tts.speakInstruction("satu 1/2 biji selepas makan / waktu pagi", "zh");
+    assert.equal(fractionStarted, true);
+    assert.equal(fractionCtx.utterances.length, 1);
+    assert.equal(
+      fractionCtx.utterances[0].text,
+      "satu 1/2 biji selepas makan waktu pagi",
+      "numeric fractions must survive speech sanitization while list slashes become spaces",
+    );
+
+    // Spaced fractions ("1 / 2") are compacted back to "1/2".
+    const spacedCtx = setupWindow([makeVoice("zh-CN")]);
+    tts.speakInstruction("makan 1 / 2 biji", "zh");
+    assert.equal(
+      spacedCtx.utterances[0].text,
+      "makan 1/2 biji",
+      "spaced numeric fractions must be compacted to \"1/2\"",
+    );
+
+    // A trailing slash or plain list slash is still stripped.
+    const slashCtx = setupWindow([makeVoice("zh-CN")]);
+    tts.speakInstruction("pagi/ malam", "zh");
+    assert.equal(slashCtx.utterances[0].text, "pagi malam", "non-fraction slashes must still become spaces");
   } finally {
     delete globalThis.window;
   }
