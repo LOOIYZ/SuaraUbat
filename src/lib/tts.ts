@@ -7,14 +7,39 @@ const locales = {
 
 export type TtsLanguage = keyof typeof locales;
 
+const malayTag = /^(ms|msa|zsm)(-|$)/;
+const indonesianTag = /^(id|ind)(-|$)/;
 const chineseTag = /^(zh|cmn|yue)(-|$)/;
+const mandarinTag = /^(zh|cmn)(-|$)/;
 const cantoneseTag = /^(yue|zh-(?:hant-)?(?:hk|mo|yue))(-|$)/;
+const tamilTag = /^ta(-|$)/;
 
-const sameLanguageVoice = {
-  ms: (tag: string) => /^(ms|msa|zsm)(-|$)/.test(tag),
-  zh: (tag: string) => chineseTag.test(tag) && !cantoneseTag.test(tag),
-  yue: (tag: string) => cantoneseTag.test(tag),
-  ta: (tag: string) => /^ta(-|$)/.test(tag),
+const tagMatches = (pattern: RegExp) => (tag: string) => pattern.test(tag);
+
+// Voice matching priority per language. Never falls back to a default or
+// English voice: if nothing matches, selected stays undefined and the
+// browser's own locale engine handles the utterance.
+const voicePriorities: Record<TtsLanguage, Array<(tag: string) => boolean>> = {
+  ms: [
+    (tag) => tag === "ms-my",
+    tagMatches(malayTag),
+    // Indonesian is phonetically much closer to Malay than English.
+    tagMatches(indonesianTag),
+  ],
+  zh: [
+    (tag) => tag === "zh-cn",
+    (tag) => mandarinTag.test(tag) && !cantoneseTag.test(tag),
+  ],
+  yue: [
+    (tag) => tag === "zh-hk",
+    tagMatches(cantoneseTag),
+    tagMatches(chineseTag),
+  ],
+  ta: [
+    (tag) => tag === "ta-my" || tag === "ta-sg",
+    (tag) => tag === "ta-in",
+    tagMatches(tamilTag),
+  ],
 };
 
 export function speakMedicationInstructions(
@@ -38,21 +63,24 @@ export function speakMedicationInstructions(
     tag: voice.lang.toLowerCase().replaceAll("_", "-"),
   }));
 
-  const exactVoice = voices.find(({ tag }) => tag === locale.toLowerCase());
-  const sameLanguage = exactVoice ?? voices.find(({ tag }) => sameLanguageVoice[language](tag));
-  const relatedVoice = sameLanguage ?? (
-    language === "zh" || language === "yue"
-      ? voices.find(({ tag }) => chineseTag.test(tag))
-      : undefined
-  );
-  const selected = relatedVoice ?? voices.find(({ voice }) => voice.default) ?? voices[0];
+  let selected: { voice: SpeechSynthesisVoice; tag: string } | undefined;
+  for (const matcher of voicePriorities[language]) {
+    selected = voices.find(({ tag }) => matcher(tag));
+    if (selected) {
+      break;
+    }
+  }
 
   const utterance = new window.SpeechSynthesisUtterance(text);
-  utterance.lang = selected?.voice.lang.replaceAll("_", "-") || locale;
-  utterance.rate = 0.82;
   if (selected) {
     utterance.voice = selected.voice;
+    utterance.lang = selected.voice.lang.replaceAll("_", "-");
+  } else {
+    // No language-appropriate voice: leave utterance.voice unset so the
+    // browser/OS resolves its own engine from the locale.
+    utterance.lang = locale;
   }
+  utterance.rate = 0.82;
   utterance.onerror = ({ error }) => {
     if (error !== "canceled" && error !== "interrupted") onError?.();
   };

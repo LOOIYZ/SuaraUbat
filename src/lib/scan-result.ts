@@ -26,31 +26,110 @@ const requiredFields = {
   needsReview: true,
   reviewReason: true,
 } satisfies Record<keyof ScanResult, true>;
-const fieldCount = Object.keys(requiredFields).length;
+const requiredFieldNames = Object.keys(requiredFields);
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Models sometimes return frequencyPerDay as a numeric string ("2") or drift
+// slightly outside the expected set; coerce and clamp to a valid integer 0..6.
+function normalizeFrequencyPerDay(value: unknown): number | undefined {
+  let numeric: number;
+  if (typeof value === "number") {
+    numeric = value;
+  } else if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+    numeric = Number(value);
+  } else {
+    return undefined;
+  }
+
+  if (!Number.isFinite(numeric)) {
+    return undefined;
+  }
+  const clamped = Math.round(Math.min(6, Math.max(0, numeric)));
+  return frequencies.includes(clamped as (typeof frequencies)[number])
+    ? clamped
+    : undefined;
+}
+
 export function isScanResult(value: unknown): value is ScanResult {
-  if (!isObject(value) || Object.keys(value).length !== fieldCount) {
+  if (!isObject(value)) {
     return false;
   }
 
-  const { translations, needsReview, reviewReason } = value;
+  // Extra unexpected keys are allowed; only the 9 required fields are checked.
+  if (!requiredFieldNames.every((field) => field in value)) {
+    return false;
+  }
+
+  const translations = value.translations;
+  if (!isObject(translations)) {
+    return false;
+  }
+
+  const frequency = normalizeFrequencyPerDay(value.frequencyPerDay);
+  if (frequency === undefined) {
+    return false;
+  }
+
+  const needsReview = value.needsReview;
+  if (typeof needsReview !== "boolean") {
+    return false;
+  }
+
+  const reviewReason =
+    value.reviewReason === undefined || value.reviewReason === null
+      ? null
+      : value.reviewReason;
+  if (reviewReason !== null && typeof reviewReason !== "string") {
+    return false;
+  }
+
+  const warnings = value.warnings === undefined || value.warnings === null ? "" : value.warnings;
+  if (typeof warnings !== "string") {
+    return false;
+  }
+
   return (
     typeof value.medicineName === "string" &&
     typeof value.dosageAmount === "string" &&
-    frequencies.some((frequency) => frequency === value.frequencyPerDay) &&
     Array.isArray(value.timingSlots) &&
     value.timingSlots.every((slot: unknown) => timingSlots.some((allowed) => allowed === slot)) &&
     mealRelations.some((relation) => relation === value.mealRelation) &&
-    isObject(translations) &&
-    Object.keys(translations).length === languages.length &&
     languages.every((language) => typeof translations[language] === "string") &&
-    typeof value.warnings === "string" &&
-    typeof needsReview === "boolean" &&
-    (reviewReason === null || typeof reviewReason === "string") &&
     (!needsReview || (typeof reviewReason === "string" && reviewReason.trim().length > 0))
   );
+}
+
+// Applies the same coercion isScanResult tolerates, producing a clean ScanResult
+// with defaults filled in (warnings "", reviewReason null) and a normalized
+// frequency, without extra model-added keys.
+export function normalizeScanResult(value: unknown): ScanResult | undefined {
+  if (!isScanResult(value)) {
+    return undefined;
+  }
+
+  const frequency = normalizeFrequencyPerDay(value.frequencyPerDay) as ScanResult["frequencyPerDay"];
+  const needsReview = value.needsReview;
+  const rawReviewReason =
+    value.reviewReason === undefined || value.reviewReason === null ? null : value.reviewReason;
+
+  return {
+    medicineName: value.medicineName,
+    dosageAmount: value.dosageAmount,
+    frequencyPerDay: frequency,
+    timingSlots: value.timingSlots,
+    mealRelation: value.mealRelation,
+    translations: {
+      ms: value.translations.ms,
+      zh: value.translations.zh,
+      yue: value.translations.yue,
+      ta: value.translations.ta,
+    },
+    warnings:
+      value.warnings === undefined || value.warnings === null ? "" : value.warnings,
+    needsReview,
+    reviewReason: needsReview && typeof rawReviewReason === "string" ? rawReviewReason : null,
+  };
 }
