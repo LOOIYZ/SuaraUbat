@@ -1,22 +1,52 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { AppNav } from "../components/app-nav";
+import { ReminderCenter } from "../components/reminder-center";
+import { ThemeToggle, themeScript } from "../components/theme-toggle";
+import { Icon } from "../components/icons";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SuaraUbat",
-  description: "Read and listen to the instructions on your medicine bag.",
+  description: "Read, schedule and get reminded about the medicines on your medicine bag.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f8faff",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f5f0" },
+    { media: "(prefers-color-scheme: dark)", color: "#12141a" },
+  ],
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-MY">
-      <body>{children}</body>
+    <html lang="en-MY" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:ital,opsz,SOFT,wght@0,9..144,50,400..600;1,9..144,50,400&display=swap"
+        />
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body>
+        <div className="app-shell">
+          <header className="app-header">
+            <span className="brand-mark"><Icon name="cross" strokeWidth={2.5} /></span>
+            <span className="wordmark">Suara<em>Ubat</em></span>
+            <ThemeToggle />
+          </header>
+          <div className="app-content">{children}</div>
+          <footer className="app-footer">
+            <p lang="ms">Untuk terjemahan &amp; peringatan sahaja. Ikut arahan doktor.</p>
+          </footer>
+          <AppNav />
+        </div>
+        <ReminderCenter />
+      </body>
     </html>
   );
 }

@@ -52,6 +52,10 @@ type PendingRequest = {
 };
 
 let pending: PendingRequest | undefined;
+let activeAudio: HTMLAudioElement | undefined;
+let activeAudioUrl: string | undefined;
+let activeAbort: AbortController | undefined;
+let audioRequestId = 0;
 
 function clearPending(): void {
   const request = pending;
@@ -59,11 +63,84 @@ function clearPending(): void {
   request?.dispose();
 }
 
+function stopServerAudio(): void {
+  audioRequestId += 1;
+  activeAbort?.abort();
+  activeAbort = undefined;
+  if (activeAudio) {
+    activeAudio.onended = null;
+    activeAudio.onerror = null;
+    activeAudio.pause();
+    activeAudio.removeAttribute("src");
+    activeAudio = undefined;
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = undefined;
+  }
+}
+
+function canUseServerAudio(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.Audio === "function" &&
+    typeof fetch === "function"
+  );
+}
+
+function playServerAudio(text: string, language: TtsLanguage, onError?: () => void): boolean {
+  if (!canUseServerAudio()) {
+    return false;
+  }
+
+  stopServerAudio();
+  const requestId = audioRequestId;
+  const controller = new AbortController();
+  activeAbort = controller;
+
+  void fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: sanitizeTextForSpeech(text), language }),
+    signal: controller.signal,
+  })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
+      return response.blob();
+    })
+    .then((blob) => {
+      if (requestId !== audioRequestId) return;
+      const objectUrl = URL.createObjectURL(blob);
+      const audio = new window.Audio(objectUrl);
+      audio.playbackRate = 0.92;
+      activeAudioUrl = objectUrl;
+      activeAudio = audio;
+      const cleanup = () => {
+        if (activeAudio === audio) stopServerAudio();
+      };
+      audio.onended = cleanup;
+      audio.onerror = () => {
+        cleanup();
+        onError?.();
+      };
+      return audio.play();
+    })
+    .catch((error: unknown) => {
+      if (requestId !== audioRequestId) return;
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      stopServerAudio();
+      onError?.();
+    });
+
+  return true;
+}
+
 export function stopSpeaking(): void {
   // Clear the pending wait first: the browser's cancel() only stops speech
   // already submitted, and the pending listener/timeout would otherwise
   // speak the canceled instruction once voices load.
   clearPending();
+  stopServerAudio();
   if (typeof window === "undefined") {
     return;
   }
@@ -108,12 +185,20 @@ function speakNow(text: string, language: TtsLanguage, onError?: () => void): bo
     }
   }
 
-  if (!selected && language === "yue") {
-    // The voice list has loaded (or the wait timed out) and no Cantonese
-    // voice exists: playing through a Mandarin/default voice would speak the
-    // wrong language, so report failure without submitting an utterance.
-    onError?.();
-    return false;
+  if (!selected) {
+    // When no matching OS/browser voice is installed (common for Tamil and
+    // Cantonese on Windows Chrome), fall back to our server-side /api/tts audio
+    // in real browsers so playback works reliably without OS voice packs.
+    if (canUseServerAudio()) {
+      return playServerAudio(text, language, onError);
+    }
+    if (language === "yue") {
+      // The voice list has loaded (or the wait timed out) and no Cantonese
+      // voice exists: playing through a Mandarin/default voice would speak the
+      // wrong language, so report failure without submitting an utterance.
+      onError?.();
+      return false;
+    }
   }
 
   const utterance = new window.SpeechSynthesisUtterance(sanitizeTextForSpeech(text));
@@ -121,15 +206,13 @@ function speakNow(text: string, language: TtsLanguage, onError?: () => void): bo
     utterance.voice = selected.voice;
     utterance.lang = selected.voice.lang.replaceAll("_", "-");
   } else {
-    // No language-appropriate voice: leave utterance.voice unset so the
-    // browser/OS resolves its own engine from the locale. If the engine
-    // cannot handle the locale either, utterance.onerror fires and the
-    // caller's onError callback reports the missing voice.
     utterance.lang = locale;
   }
   utterance.rate = 0.85;
   utterance.onerror = ({ error }) => {
-    if (error !== "canceled" && error !== "interrupted") onError?.();
+    if (error !== "canceled" && error !== "interrupted") {
+      if (!playServerAudio(text, language, onError)) onError?.();
+    }
   };
 
   try {
@@ -145,13 +228,13 @@ export function speakMedicationInstructions(
   language: TtsLanguage,
   onError?: () => void,
 ): boolean {
-  if (
-    typeof window === "undefined" ||
-    !window.speechSynthesis ||
-    typeof window.SpeechSynthesisUtterance !== "function" ||
-    !text.trim()
-  ) {
+  if (typeof window === "undefined" || !text.trim()) {
     return false;
+  }
+
+  if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== "function") {
+    stopSpeaking();
+    return playServerAudio(text, language, onError);
   }
 
   // Always cancel pending waits and ongoing speech so switching languages

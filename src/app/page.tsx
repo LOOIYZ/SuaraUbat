@@ -1,17 +1,21 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { HighlightedText } from "../components/highlighted-text";
+import { Icon } from "../components/icons";
+import { api, ApiError } from "../lib/client-api";
+import { emit, SCHEDULE_CHANGED_EVENT, toBulletPoints, voiceLanguages } from "../lib/dose-format";
 import { prepareScanImage } from "../lib/scan-image";
-import { isObject, isScanResult, type ScanResult } from "../lib/scan-result";
+import {
+  isObject,
+  isScanResult,
+  type CourseCompletion,
+  type ScanResult,
+  type VerificationStatus,
+} from "../lib/scan-result";
 import { speakInstruction, stopSpeaking, type TtsLanguage } from "../lib/tts";
-
-const languages = [
-  { key: "ms", label: "Bahasa Melayu", locale: "ms-MY" },
-  { key: "zh", label: "华语", locale: "zh-CN" },
-  { key: "yue", label: "粤语", locale: "yue-HK" },
-  { key: "ta", label: "தமிழ்", locale: "ta-IN" },
-] as const;
 
 const mealLabels = {
   after_meal: { ms: "Selepas makan", zh: "饭后", yue: "食飯後", ta: "உணவுக்குப் பின்" },
@@ -24,24 +28,177 @@ const mealLabels = {
   },
 } satisfies Record<ScanResult["mealRelation"], Record<TtsLanguage, string>>;
 
+const courseCopy: Record<
+  CourseCompletion,
+  Record<TtsLanguage, { badge: string; detail: string }> & { en: string }
+> = {
+  must_finish: {
+    en: "Must finish full course",
+    ms: {
+      badge: "Wajib dihabiskan",
+      detail: "Habiskan semua ubat walaupun sudah rasa sihat. Jangan berhenti awal.",
+    },
+    zh: {
+      badge: "必须服完整个疗程",
+      detail: "即使感觉好转也要把药吃完，请勿提前停药。",
+    },
+    yue: {
+      badge: "一定要食晒成個療程",
+      detail: "就算覺得好返啲都要食晒全部藥，千祈唔好提早停藥。",
+    },
+    ta: {
+      badge: "முழுமையாக முடிக்க வேண்டும்",
+      detail: "நலம் பெற்றதாக உணர்ந்தாலும் மருந்தை முழுமையாக எடுத்து முடிக்கவும்.",
+    },
+  },
+  as_needed: {
+    en: "No need to finish — take when needed",
+    ms: {
+      badge: "Tidak perlu dihabiskan",
+      detail: "Ambil bila perlu sahaja. Boleh berhenti apabila gejala hilang.",
+    },
+    zh: {
+      badge: "无需服完（按需服用）",
+      detail: "仅在有症状时服用，症状缓解后即可停止。",
+    },
+    yue: {
+      badge: "唔使食晒（有需要先食）",
+      detail: "唔舒服先至食，好返就可以停。",
+    },
+    ta: {
+      badge: "முழுமையாக முடிக்க தேவையில்லை",
+      detail: "தேவைப்படும்போது மட்டும் எடுத்துக் கொள்ளவும். அறிகுறிகள் குறைந்தால் நிறுத்தலாம்.",
+    },
+  },
+  follow_doctor: {
+    en: "Follow doctor's schedule",
+    ms: {
+      badge: "Ikut arahan doktor",
+      detail: "Teruskan makan mengikut jadual. Jangan berhenti tanpa nasihat doktor.",
+    },
+    zh: {
+      badge: "按医生指示持续服用",
+      detail: "请按医生安排定时服药，勿自行停药。",
+    },
+    yue: {
+      badge: "跟醫生指示繼續食",
+      detail: "請跟足醫生安排定時食藥，唔好自己隨便停藥。",
+    },
+    ta: {
+      badge: "மருத்துவர் அறிவுரைப்படி தொடரவும்",
+      detail: "மருத்துவர் கூறியபடி தொடர்ந்து எடுத்துக் கொள்ளவும்.",
+    },
+  },
+};
+
+function resolveCourseCompletion(scan: ScanResult): CourseCompletion {
+  if (scan.drugClass && scan.drugClass !== "antibiotic" && scan.courseCompletion === "must_finish") {
+    return scan.frequencyPerDay === 0 || scan.timingSlots.includes("as_needed")
+      ? "as_needed"
+      : "follow_doctor";
+  }
+  if (scan.courseCompletion) return scan.courseCompletion;
+  if (scan.drugClass && scan.drugClass !== "antibiotic") {
+    return scan.frequencyPerDay === 0 || scan.timingSlots.includes("as_needed")
+      ? "as_needed"
+      : "follow_doctor";
+  }
+  const combined = `${scan.medicineName} ${scan.warnings}`;
+  if (/(?:habiskan|lengkapkan|complete.*course|finish.*course|antibiotik|antibiotic|完成.*疗程|抗生素)/i.test(combined)) {
+    return "must_finish";
+  }
+  if (scan.frequencyPerDay === 0 || scan.timingSlots.includes("as_needed")) {
+    return "as_needed";
+  }
+  return "follow_doctor";
+}
+
+const panelLabels: Record<
+  TtsLanguage,
+  { purpose: string; howToTake: string; warnings: string }
+> = {
+  ms: { purpose: "Kegunaan Utama", howToTake: "Cara Makan", warnings: "Amaran" },
+  zh: { purpose: "主要功效", howToTake: "服用方法", warnings: "注意事项" },
+  yue: { purpose: "主要功效", howToTake: "食藥方法", warnings: "注意事項" },
+  ta: { purpose: "முக்கிய பயன்", howToTake: "எடுத்துக்கொள்ளும் முறை", warnings: "எச்சரிக்கைகள்" },
+};
+
 const savedScanKey = "suaraubat:reviewed-scan:v1";
 const connectionError = "The scan service could not be reached. Check your connection and try again.";
+const unreadableLabelError = "We could not read this label. Please try another photo.";
 type EditedText = Partial<Record<TtsLanguage, string>>;
+type ScanStage = "extracting" | "verifying";
 
-function Icon({ name }: { name: "cross" | "camera" | "frame" | "alert" | "info" }) {
-  const paths = {
-    cross: <path d="M12 5v14M5 12h14" />,
-    camera: <><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" /><circle cx="12" cy="13.5" r="3.5" /></>,
-    frame: <><path d="M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m12-6v4a2 2 0 0 1-2 2h-4M8 12h8" /></>,
-    alert: <path d="M10.3 4.4 2.7 18a1.8 1.8 0 0 0 1.6 2.7h15.4a1.8 1.8 0 0 0 1.6-2.7L13.7 4.4a2 2 0 0 0-3.4 0ZM12 9v4m0 3.5v.1" />,
-    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8v.1" /></>,
-  };
+async function readScanStreamOrJson(
+  response: Response,
+  onServerStage: (stage: ScanStage) => void,
+): Promise<ScanResult> {
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
 
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      {paths[name]}
-    </svg>
-  );
+  if (response.ok && contentType.includes("application/x-ndjson") && response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResult: ScanResult | null = null;
+
+    const handleLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return;
+      }
+      if (!isObject(parsed)) return;
+
+      if (
+        parsed.type === "stage" &&
+        (parsed.stage === "extracting" || parsed.stage === "verifying")
+      ) {
+        onServerStage(parsed.stage);
+        return;
+      }
+
+      if (parsed.type === "error") {
+        const message = typeof parsed.error === "string" ? parsed.error : "";
+        throw new Error(message || unreadableLabelError);
+      }
+
+      if (parsed.type === "result" && isScanResult(parsed.data)) {
+        finalResult = parsed.data;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newlineIdx = buffer.indexOf("\n");
+      while (newlineIdx !== -1) {
+        const line = buffer.slice(0, newlineIdx);
+        buffer = buffer.slice(newlineIdx + 1);
+        handleLine(line);
+        newlineIdx = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      handleLine(buffer);
+    }
+
+    if (finalResult) {
+      return finalResult;
+    }
+    throw new Error(unreadableLabelError);
+  }
+
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok || !isScanResult(data)) {
+    const message = isObject(data) && typeof data.error === "string" ? data.error : "";
+    throw new Error(message || unreadableLabelError);
+  }
+  return data;
 }
 
 export default function Home() {
@@ -50,12 +207,17 @@ export default function Home() {
   const focusResult = useRef(false);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
+  const [scanStage, setScanStage] = useState<ScanStage>("extracting");
   const [error, setError] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
   const [selectedLanguage, setSelectedLanguage] = useState<TtsLanguage>("ms");
   const [drafts, setDrafts] = useState<EditedText>({});
   const [savedText, setSavedText] = useState<EditedText>({});
+  const [editingReview, setEditingReview] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
 
   useEffect(() => {
     try {
@@ -63,11 +225,11 @@ export default function Home() {
       if (!isObject(saved) || !isScanResult(saved.result) || !isObject(saved.edits)) return;
 
       const edits: EditedText = {};
-      for (const { key } of languages) {
+      for (const { key } of voiceLanguages) {
         const text = saved.edits[key];
         if (typeof text === "string" && text.trim()) edits[key] = text;
       }
-      const firstEdited = languages.find(({ key }) => edits[key]);
+      const firstEdited = voiceLanguages.find(({ key }) => edits[key]);
       if (firstEdited) {
         setResult(saved.result);
         setSavedText(edits);
@@ -85,11 +247,36 @@ export default function Home() {
     }
   }, [result]);
 
-  const activeLanguage = languages.find(({ key }) => key === selectedLanguage) ?? languages[0];
+  const activeLanguage = voiceLanguages.find(({ key }) => key === selectedLanguage) ?? voiceLanguages[0];
+  const verificationStatus: VerificationStatus | null = result
+    ? (result.needsReview ? "needs_review" : (result.verificationStatus ?? "verified"))
+    : null;
+  const requiresSafetyReview = Boolean(
+    result && (result.needsReview || verificationStatus === "needs_review"),
+  );
   const confirmedText = savedText[selectedLanguage];
   const instruction = confirmedText ?? result?.translations[selectedLanguage] ?? "";
   const draft = drafts[selectedLanguage] ?? instruction;
-  const canPlay = Boolean(instruction.trim()) && (!result?.needsReview || draft.trim() === confirmedText);
+  const reviewPending = Boolean(requiresSafetyReview && draft.trim() !== confirmedText);
+  const showReviewEditor = Boolean(requiresSafetyReview && (reviewPending || editingReview));
+  const instructionPoints = toBulletPoints(instruction, { splitClauses: true });
+  const activeWarnings = result
+    ? result.warningTranslations?.[selectedLanguage]?.trim() || result.warnings
+    : "";
+  const warningPoints = toBulletPoints(activeWarnings);
+  const purposeText = result?.medicineFunction?.[selectedLanguage]?.trim() ?? "";
+  const courseStatus = result ? resolveCourseCompletion(result) : null;
+  const courseInfo = courseStatus ? courseCopy[courseStatus] : null;
+  const labels = panelLabels[selectedLanguage];
+  const canPlay = Boolean(instruction.trim()) && !reviewPending;
+  const canSchedule = Boolean(
+    result &&
+    result.medicineName.trim() &&
+    result.dosageAmount.trim() &&
+    !reviewPending &&
+    !scheduled &&
+    !scheduling,
+  );
 
   async function scanPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -99,11 +286,22 @@ export default function Home() {
     scanInProgress.current = true;
     stopSpeaking();
     setBusy(true);
+    setScanStage("extracting");
     setError("");
     setFeedback("");
+    setScheduleError("");
+    setScheduled(false);
+    setEditingReview(false);
     setResult(null);
     setDrafts({});
     setSavedText({});
+
+    let sawStreamStage = false;
+    const fallbackStageTimer = window.setTimeout(() => {
+      if (!sawStreamStage) {
+        setScanStage("verifying");
+      }
+    }, 2000);
 
     try {
       const image = await prepareScanImage(file).catch(() => {
@@ -111,22 +309,28 @@ export default function Home() {
       });
       const response = await fetch("/api/scan", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson, application/json",
+        },
         body: JSON.stringify(image),
       }).catch(() => {
         throw new Error(connectionError);
       });
-      const data: unknown = await response.json().catch(() => null);
-      if (!response.ok || !isScanResult(data)) {
-        const message = isObject(data) && typeof data.error === "string" ? data.error : "";
-        throw new Error(message || "We could not read this label. Please try another photo.");
-      }
 
+      const data = await readScanStreamOrJson(response, (stage) => {
+        sawStreamStage = true;
+        window.clearTimeout(fallbackStageTimer);
+        setScanStage(stage);
+      });
+
+      stopSpeaking();
       focusResult.current = true;
       setResult(data);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : connectionError);
     } finally {
+      window.clearTimeout(fallbackStageTimer);
       scanInProgress.current = false;
       setBusy(false);
     }
@@ -142,184 +346,463 @@ export default function Home() {
     let nextIndex = index;
     switch (event.key) {
       case "ArrowLeft":
-        nextIndex = (index - 1 + languages.length) % languages.length;
+        nextIndex = (index - 1 + voiceLanguages.length) % voiceLanguages.length;
         break;
       case "ArrowRight":
-        nextIndex = (index + 1) % languages.length;
+        nextIndex = (index + 1) % voiceLanguages.length;
         break;
       case "Home":
         nextIndex = 0;
         break;
       case "End":
-        nextIndex = languages.length - 1;
+        nextIndex = voiceLanguages.length - 1;
         break;
       default:
         return;
     }
     event.preventDefault();
-    const nextLanguage = languages[nextIndex].key;
+    const nextLanguage = voiceLanguages[nextIndex].key;
     chooseLanguage(nextLanguage);
     document.getElementById(`language-${nextLanguage}`)?.focus();
   }
 
   function saveReview() {
-    if (!result?.needsReview || !draft.trim()) return;
+    if (!requiresSafetyReview || !result || !draft.trim()) return;
 
-    const edits = { ...savedText, [selectedLanguage]: draft.trim() };
+    const edits: EditedText = { ...savedText, [selectedLanguage]: draft.trim() };
+    setSavedText(edits);
+    setEditingReview(false);
     try {
       window.localStorage.setItem(savedScanKey, JSON.stringify({ result, edits }));
-      setSavedText(edits);
       setFeedback("Dosage text saved on this device.");
     } catch {
-      setFeedback("The dosage text could not be saved on this device.");
+      setFeedback("Dosage text confirmed for this session.");
     }
+  }
+
+  function confirmReviewBanner() {
+    if (!requiresSafetyReview || !result) return;
+
+    const edits: EditedText = { ...savedText };
+    for (const { key } of voiceLanguages) {
+      const candidate = (drafts[key] ?? savedText[key] ?? result.translations[key] ?? "").trim();
+      if (candidate) {
+        edits[key] = candidate;
+      }
+    }
+    setSavedText(edits);
+    setEditingReview(false);
+    try {
+      window.localStorage.setItem(savedScanKey, JSON.stringify({ result, edits }));
+    } catch {
+      // Session confirmation still unlocks playback even if storage is unavailable.
+    }
+    setFeedback("Disahkan. Anda kini boleh tekan Dengar Suara. · Confirmed — voice playback unlocked.");
+  }
+
+  function triggerRescan() {
+    stopSpeaking();
+    photoInput.current?.click();
   }
 
   function playInstruction() {
     if (!canPlay) return;
 
     setFeedback("");
-    // speakInstruction replaces any pending or active playback itself.
     const started = speakInstruction(instruction, selectedLanguage, () => {
       setFeedback("Voice playback failed. Try again or choose another language.");
     });
     if (!started) setFeedback("Voice playback is unavailable in this browser.");
   }
 
+  async function addToSchedule() {
+    if (!result || !canSchedule) return;
+    setScheduling(true);
+    setScheduleError("");
+    try {
+      await api.schedule.create({
+        medicineName: result.medicineName.trim(),
+        dosageAmount: result.dosageAmount.trim(),
+        timingSlots: result.timingSlots.length > 0 ? result.timingSlots : ["as_needed"],
+        mealRelation: result.mealRelation,
+      });
+      emit(SCHEDULE_CHANGED_EVENT);
+      setScheduled(true);
+    } catch (cause) {
+      setScheduleError(cause instanceof ApiError ? cause.message : "Could not add to schedule.");
+    } finally {
+      setScheduling(false);
+    }
+  }
+
+  const busyMalayLabel =
+    scanStage === "verifying"
+      ? "Menyemak ketepatan & keselamatan ubat..."
+      : "Membaca label ubat...";
+  const busyEnglishLabel =
+    scanStage === "verifying"
+      ? "Fact-checking & verifying medicine safety..."
+      : "Reading medicine label...";
+
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <span className="brand-mark"><Icon name="cross" /></span>
-        <span className="wordmark">Suara<span>Ubat</span></span>
-      </header>
+    <main className="page" aria-labelledby="scan-heading">
+      <section className="page-head hero">
+        <p className="eyebrow">Imbas Label · Label Reader</p>
+        <h1 id="scan-heading" className="display">
+          Read your<br /><em>medicine label.</em>
+        </h1>
+        <p>Take a photo of your medicine bag to read, hear, or schedule the instructions.</p>
+      </section>
 
-      <main className="workspace">
-        <section className="scan-area" aria-labelledby="scan-heading">
-          <h1 id="scan-heading">Read your<br /><span>medicine label.</span></h1>
-          <p className="intro">Take a photo of your medicine bag to read or hear the instructions.</p>
+      <div className="photo-guide">
+        <Image
+          alt="Example of a medicine bag with its label facing the camera"
+          src="/medicine-bag.webp"
+          fill
+          sizes="(max-width: 512px) calc(100vw - 48px), 464px"
+          loading="eager"
+          className="sample-photo"
+        />
+        <div className="photo-guide-copy">
+          <span className="slot-icon"><Icon name="frame" /></span>
+          <p>Keep the whole<br />label in view.</p>
+        </div>
+      </div>
 
-          <div className="photo-guide">
-            <Image
-              alt="Example of a medicine bag with its label facing the camera"
-              src="/medicine-bag.webp"
-              fill
-              sizes="(max-width: 480px) calc(100vw - 44px), 404px"
-              loading="eager"
-              className="sample-photo"
-            />
-            <div className="photo-guide-copy">
-              <span className="photo-guide-icon"><Icon name="frame" /></span>
-              <p>Keep the whole<br />label in view.</p>
+      <input
+        ref={photoInput}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        disabled={busy}
+        onChange={scanPhoto}
+      />
+
+      <div style={{ display: "grid", gap: "0.75rem" }}>
+        <button
+          className="btn btn-primary btn-block btn-hero"
+          type="button"
+          disabled={busy}
+          onClick={() => photoInput.current?.click()}
+        >
+          <span className="btn-badge"><Icon name={busy && scanStage === "verifying" ? "shield" : "camera"} /></span>
+          <span className="btn-stack">
+            <strong lang="ms">{busy ? busyMalayLabel : "Imbas Ubat"}</strong>
+            <span>{busy ? busyEnglishLabel : "Scan Medicine"}</span>
+          </span>
+        </button>
+
+        {busy && (
+          <div className="scan-stages" role="status" aria-live="polite">
+            <div
+              className="scan-stage-row"
+              data-state={scanStage === "extracting" ? "active" : "done"}
+            >
+              <span className="scan-stage-dot" aria-hidden="true">
+                {scanStage === "verifying" ? <Icon name="check" /> : "1"}
+              </span>
+              <div className="scan-stage-copy">
+                <strong lang="ms">Membaca label ubat...</strong>
+                <span>Reading handwritten medicine name, dosage &amp; checkboxes</span>
+              </div>
+            </div>
+            <div
+              className="scan-stage-row"
+              data-state={scanStage === "verifying" ? "active" : "pending"}
+            >
+              <span className="scan-stage-dot" aria-hidden="true">2</span>
+              <div className="scan-stage-copy">
+                <strong lang="ms">Menyemak ketepatan &amp; keselamatan ubat...</strong>
+                <span>Auditing drug strength, indication &amp; clinical safety rules</span>
+              </div>
             </div>
           </div>
+        )}
 
-          <input ref={photoInput} type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={scanPhoto} />
-          <button className="primary-button scan-button" type="button" disabled={busy} onClick={() => photoInput.current?.click()}>
-            <span className="button-icon"><Icon name="camera" /></span>
-            <span className="button-label">
-              <strong lang="ms">{busy ? "Sedang membaca label…" : "Imbas Ubat"}</strong>
-              <span>{busy ? "Reading your label…" : "Scan Medicine"}</span>
-            </span>
-          </button>
-          <p className="photo-tip">
-            <Icon name="info" />
-            <span>Use good lighting and avoid glare.</span>
-          </p>
-          <div className="sr-only" role="status">{busy ? "Reading your medicine label." : ""}</div>
-          {error && <p className="scan-error" role="alert">{error}</p>}
-        </section>
+        <p className="tip">
+          <Icon name="info" />
+          <span>Use good lighting and avoid glare.</span>
+        </p>
+      </div>
 
-        {result && (
-          <section className="result-card" aria-labelledby="result-heading">
-            <h2 id="result-heading" tabIndex={-1} ref={resultHeading}>{result.medicineName || "Medicine instructions"}</h2>
+      <div className="sr-only" role="status">
+        {busy ? `${busyMalayLabel} ${busyEnglishLabel}` : ""}
+      </div>
+      {error && (
+        <p className="notice notice-error" role="alert">
+          <Icon name="alert" />
+          <span>{error}</span>
+        </p>
+      )}
 
-            {result.needsReview && (
-              <div className="review-banner" role="alert">
+      {result && (
+        <section className="card result" aria-labelledby="result-heading">
+          <div className="result-head">
+            <h2 id="result-heading" className="display" tabIndex={-1} ref={resultHeading}>
+              {result.medicineName || "Medicine instructions"}
+            </h2>
+          </div>
+
+          {requiresSafetyReview && (
+            <div className="review-banner" role="alert">
+              <div className="review-banner-head">
                 <Icon name="alert" />
                 <div>
-                  <strong>Check the label</strong>
-                  <p>{result.reviewReason}</p>
+                  <strong className="review-banner-title" lang="ms">
+                    Sila semak nama ubat bersama ahli farmasi / doktor
+                  </strong>
+                  <p className="review-banner-sub">
+                    Please verify the medicine name and dosage with a pharmacist or doctor.
+                    {reviewPending ? " Voice playback is paused until you confirm or rescan." : ""}
+                  </p>
+                  {result.reviewReason && (
+                    <p className="review-banner-reason">{result.reviewReason}</p>
+                  )}
+                </div>
+              </div>
+
+              {reviewPending ? (
+                <div className="review-banner-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={confirmReviewBanner}
+                  >
+                    <Icon name="check" />
+                    <span>Saya sudah semak · Confirm</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={triggerRescan}
+                  >
+                    <Icon name="camera" />
+                    <span>Imbas semula · Rescan</span>
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                  <span className="review-confirmed-note">
+                    <Icon name="check" />
+                    <span>Label disahkan · Confirmed</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={triggerRescan}
+                  >
+                    <Icon name="camera" />
+                    <span>Imbas semula · Rescan</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="lang-tabs" role="tablist" aria-label="Instruction language">
+            {voiceLanguages.map(({ key, locale, label }, index) => (
+              <button
+                key={key}
+                id={`language-${key}`}
+                type="button"
+                role="tab"
+                lang={locale}
+                aria-controls="dosage-panel"
+                aria-selected={selectedLanguage === key}
+                tabIndex={selectedLanguage === key ? 0 : -1}
+                onClick={() => chooseLanguage(key)}
+                onKeyDown={(event) => navigateLanguages(event, index)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            id="dosage-panel"
+            className="dosage-panel"
+            role="tabpanel"
+            aria-labelledby={`language-${selectedLanguage}`}
+            tabIndex={0}
+          >
+            {purposeText && (
+              <div className="purpose-card">
+                <span className="purpose-icon" aria-hidden="true"><Icon name="pill" /></span>
+                <div className="purpose-copy">
+                  <p className="eyebrow" lang={activeLanguage.locale}>
+                    {labels.purpose} · Core Function
+                  </p>
+                  <p className="purpose-text" lang={activeLanguage.locale}>{purposeText}</p>
                 </div>
               </div>
             )}
 
-            <div className="language-tabs" role="tablist" aria-label="Instruction language">
-              {languages.map(({ key, locale, label }, index) => (
-                <button
-                  key={key}
-                  id={`language-${key}`}
-                  type="button"
-                  role="tab"
-                  lang={locale}
-                  aria-controls="dosage-panel"
-                  aria-selected={selectedLanguage === key}
-                  tabIndex={selectedLanguage === key ? 0 : -1}
-                  onClick={() => chooseLanguage(key)}
-                  onKeyDown={(event) => navigateLanguages(event, index)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div id="dosage-panel" className="dosage-panel" role="tabpanel" aria-labelledby={`language-${selectedLanguage}`} tabIndex={0}>
-              <div className={`scan-details${result.needsReview ? " scan-details-review" : ""}`}>
-                {result.needsReview && <p className="scan-details-status">Unverified scan details</p>}
-                <dl>
+            {courseStatus && courseInfo && (
+              <div className={`course-banner course-${courseStatus}`} role="note">
+                <div className="course-head">
+                  <Icon name={courseStatus === "must_finish" ? "alert" : courseStatus === "as_needed" ? "check" : "info"} />
                   <div>
-                    <dt>Dosage</dt>
-                    <dd>{result.dosageAmount.trim() || "Unclear"}</dd>
+                    <strong className="course-badge" lang={activeLanguage.locale}>
+                      {courseInfo[selectedLanguage].badge}
+                    </strong>
+                    <span className="course-en">{courseInfo.en}</span>
                   </div>
-                  <div>
-                    <dt>Meal rule</dt>
-                    <dd lang={activeLanguage.locale}>{mealLabels[result.mealRelation][selectedLanguage]}</dd>
-                  </div>
-                </dl>
-              </div>
-              {result.needsReview ? (
-                <form onSubmit={(event) => { event.preventDefault(); saveReview(); }}>
-                  <label className="dosage-label" htmlFor="dosage-text">Dosage text</label>
-                  <p id="check-dosage" className="review-help">Check this text against the printed label before saving or playing it aloud.</p>
-                  <textarea
-                    id="dosage-text"
-                    lang={activeLanguage.locale}
-                    aria-describedby="check-dosage"
-                    value={draft}
-                    rows={4}
-                    onChange={(event) => {
-                      stopSpeaking();
-                      const text = event.currentTarget.value;
-                      setDrafts((previous) => ({ ...previous, [selectedLanguage]: text }));
-                      setFeedback("");
-                    }}
-                  />
-                  <button className="save-button" type="submit" disabled={!draft.trim() || draft.trim() === confirmedText}>
-                    Save dosage text
-                  </button>
-                </form>
-              ) : (
-                <p className="instruction" lang={instruction.trim() ? activeLanguage.locale : undefined}>
-                  {instruction.trim() || "No translated instructions were found."}
+                </div>
+                <p className="course-detail" lang={activeLanguage.locale}>
+                  {courseInfo[selectedLanguage].detail}
                 </p>
-              )}
+              </div>
+            )}
 
-              {result.warnings.trim() && <p className="label-warning">{result.warnings}</p>}
-              <button className="primary-button play-button" type="button" disabled={!canPlay} onClick={playInstruction}>
-                <span className="button-icon voice-icon" aria-hidden="true">🔊</span>
-                <span className="button-label">
-                  <strong lang="ms">Dengar Suara</strong>
-                  <span>Play Voice</span>
+            <dl className="facts" data-review={requiresSafetyReview}>
+              <div>
+                <dt>Dosage</dt>
+                <dd className="fact-dose">{result.dosageAmount.trim() || "Unclear"}</dd>
+              </div>
+              <div>
+                <dt>Meal rule</dt>
+                <dd className="fact-meal" lang={activeLanguage.locale}>
+                  {mealLabels[result.mealRelation][selectedLanguage]}
+                </dd>
+              </div>
+            </dl>
+
+            {showReviewEditor ? (
+              <form
+                className="field"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  saveReview();
+                }}
+              >
+                <label className="field-label" htmlFor="dosage-text">Dosage text</label>
+                <p id="check-dosage" className="field-hint">
+                  Check this text against the printed label before saving, playing aloud, or scheduling.
+                </p>
+                <textarea
+                  id="dosage-text"
+                  className="input"
+                  lang={activeLanguage.locale}
+                  aria-describedby="check-dosage"
+                  value={draft}
+                  rows={4}
+                  onChange={(event) => {
+                    stopSpeaking();
+                    const text = event.currentTarget.value;
+                    setDrafts((previous) => ({ ...previous, [selectedLanguage]: text }));
+                    setFeedback("");
+                  }}
+                />
+                <button
+                  className="btn btn-secondary btn-block"
+                  type="submit"
+                  disabled={!draft.trim() || draft.trim() === confirmedText}
+                >
+                  <Icon name="check" />
+                  Save dosage text
+                </button>
+              </form>
+            ) : (
+              <div className="instruction-block">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                  <p className="eyebrow" lang={activeLanguage.locale}>
+                    {labels.howToTake} · How to take
+                  </p>
+                  {requiresSafetyReview && (
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => setEditingReview(true)}
+                    >
+                      <Icon name="pencil" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+                </div>
+                {instructionPoints.length > 0 ? (
+                  <ul className="point-list instruction-points" lang={activeLanguage.locale}>
+                    {instructionPoints.map((point, index) => (
+                      <li key={index}>
+                        <HighlightedText text={point} variant="instruction" />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="instruction">No translated instructions were found.</p>
+                )}
+              </div>
+            )}
+
+            {warningPoints.length > 0 && (
+              <div className="warning-box" role="note" aria-label={`${labels.warnings} · Warnings`}>
+                <div className="warning-head">
+                  <Icon name="alert" />
+                  <strong lang={activeLanguage.locale}>{labels.warnings} · Warnings</strong>
+                </div>
+                <ul className="point-list warning-points" lang={activeLanguage.locale}>
+                  {warningPoints.map((point, index) => (
+                    <li key={index}>
+                      <HighlightedText text={point} variant="warning" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <button
+              className="btn btn-primary btn-block btn-hero"
+              type="button"
+              disabled={!canPlay}
+              onClick={playInstruction}
+            >
+              <span className="btn-badge"><Icon name="speaker" /></span>
+              <span className="btn-stack">
+                <strong lang="ms">{reviewPending ? "Dengar Suara (Dijeda)" : "Dengar Suara"}</strong>
+                <span>
+                  {reviewPending
+                    ? "Paused — confirm label above or rescan first"
+                    : "Play Voice"}
                 </span>
-              </button>
-              <p className="feedback" role="status">{feedback}</p>
-            </div>
-          </section>
-        )}
-      </main>
+              </span>
+            </button>
 
-      <footer className="app-footer">
-        <p lang="ms">Untuk terjemahan &amp; peringatan sahaja. Ikut arahan doktor.</p>
-      </footer>
-    </div>
+            <hr className="divider" />
+
+            {scheduled ? (
+              <div className="notice notice-ok" role="status">
+                <Icon name="check" />
+                <div>
+                  <strong lang="ms">Disimpan ke jadual anda.</strong>
+                  <p>
+                    Saved to your schedule.{" "}
+                    <Link href="/today">Lihat Hari Ini · View Today</Link>
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <button
+                className="btn btn-secondary btn-block"
+                type="button"
+                disabled={!canSchedule}
+                onClick={() => void addToSchedule()}
+              >
+                <Icon name="calendar" />
+                <span lang="ms">{scheduling ? "Menyimpan ke jadual…" : "Simpan ke Jadual · Add to schedule"}</span>
+              </button>
+            )}
+
+            {scheduleError && (
+              <p className="notice notice-error" role="alert">
+                <Icon name="alert" />
+                <span>{scheduleError}</span>
+              </p>
+            )}
+
+            <p className="feedback" role="status">{feedback}</p>
+          </div>
+        </section>
+      )}
+    </main>
   );
 }

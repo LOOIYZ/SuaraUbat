@@ -41,6 +41,7 @@ async function compileTypeScript() {
       "src/lib/schedule-types.ts",
       "src/lib/schedule-route-helpers.ts",
       "src/lib/scan-result.ts",
+      "src/lib/medicineValidator.ts",
       "src/lib/tts.ts",
       "src/app/api/doses/route.ts",
       "src/app/api/scan/route.ts",
@@ -666,6 +667,488 @@ async function testStalePlaybackCancellation({ tts }) {
 }
 
 // ---------------------------------------------------------------------------
+// Test 10 — MOLAXICON 75 + PAIN + unchecked antibiotic checkbox regression
+// ---------------------------------------------------------------------------
+async function testMolaxiconRegression({ scanResult, medicineValidator }) {
+  const { POST } = await import(
+    pathToFileURL(path.join(buildDir, "app/api/scan/route.js")).href
+  );
+
+  const rawPass1Failure = {
+    handwritten_indication: "PAIN",
+    raw_ocr_drug_name: "MOLAXICON 75",
+    normalized_drug_name: "MOLAXICON 75",
+    drug_class: "laxative",
+    dosage: "1 biji",
+    meal_rule: "after_meal",
+    checkbox_states: {
+      gastric_pain_after_food: "unchecked",
+      drowsiness_avoid_alcohol: "unchecked",
+      complete_antibiotic_course: "unchecked",
+    },
+    must_finish_course: true,
+    extraction_confidence: 0.78,
+    medicineName: "MOLAXICON 75",
+    dosageAmount: "1 biji",
+    frequencyPerDay: 2,
+    timingSlots: ["morning", "night"],
+    mealRelation: "after_meal",
+    translations: {
+      ms: "Ambil satu biji selepas makan pada waktu pagi dan malam.",
+      zh: "早晚饭后各服一粒。",
+      yue: "朝早同夜晚食飯後各食一粒。",
+      ta: "காலை மற்றும் இரவு உணவுக்குப் பின் ஒரு மாத்திரை எடுத்துக்கொள்ளவும்.",
+    },
+    medicineFunction: {
+      ms: "Ubat pencahar untuk meransang pergerakan usus",
+      zh: "促进肠道蠕动的通便药",
+      yue: "幫助通便嘅瀉藥",
+      ta: "மலச்சிக்கலை போக்கும் மருந்து",
+    },
+    courseCompletion: "must_finish",
+    warnings: "Habiskan semua antibiotik",
+    warningTranslations: {
+      ms: "Habiskan semua antibiotik",
+      zh: "服完所有抗生素",
+      yue: "食晒所有抗生素",
+      ta: "அனைத்து ஆன்டிபயாடிக் மருந்துகளையும் முடிக்கவும்",
+    },
+    needsReview: false,
+    reviewReason: null,
+  };
+
+  const pass1 = scanResult.normalizePass1Extraction(rawPass1Failure);
+  assert.ok(pass1, "Pass 1 failure fixture should normalize cleanly");
+  assert.equal(pass1.handwritten_indication, "PAIN");
+  assert.equal(pass1.must_finish_course, true);
+
+  // Layer 2 deterministic validation checks
+  const report = medicineValidator.validateExtraction(pass1);
+  assert.equal(report.isValid, false, "MOLAXICON 75 failure case must fail deterministic validation");
+  assert.equal(report.hasCriticalFlags, true, "MOLAXICON 75 failure case must produce critical flags");
+  assert.equal(report.shouldRunFactCheck, true);
+
+  const flagCodes = new Set(report.flags.map((f) => f.code));
+  assert.ok(flagCodes.has("unknown_drug_name"), "must flag unknown_drug_name for MOLAXICON 75");
+  assert.ok(flagCodes.has("suspected_decimal_drop"), "must flag suspected_decimal_drop for 75 -> 7.5 mg");
+  assert.ok(flagCodes.has("non_antibiotic_finish_course"), "must flag non_antibiotic_finish_course");
+  assert.ok(flagCodes.has("indication_drug_mismatch"), "must flag PAIN vs laxative mismatch");
+  assert.ok(flagCodes.has("unchecked_warning_included"), "must flag unchecked antibiotic box warning leak");
+
+  assert.ok(report.candidateMatches.length > 0, "must propose candidate matches");
+  assert.equal(report.candidateMatches[0].canonicalName, "Meloxicam", "top candidate must be Meloxicam");
+  assert.equal(report.candidateMatches[0].suggestedFullName, "Meloxicam 7.5 mg");
+  assert.equal(report.candidateMatches[0].drugClass, "nsaid");
+  assert.equal(report.candidateMatches[0].decimalDropDetected, true);
+  assert.equal(report.candidateMatches[0].matchesIndication, true);
+
+  // Pass 2 auditor resolves to Meloxicam 7.5 mg with clean warnings & NSAID function
+  const pass2AuditPayload = {
+    verification_status: "corrected",
+    corrections_made: [
+      "Dibetulkan nama & kekuatan ubat daripada 'MOLAXICON 75' kepada 'Meloxicam 7.5 mg' mengikut tulisan tangan dan indikasi 'PAIN'.",
+      "Dikemas kini kegunaan utama kepada ubat tahan sakit & radang (NSAID).",
+      "Dibuang amaran antibiotik kerana semua kotak semak [ ] kosong dan Meloxicam bukan antibiotik.",
+    ],
+    confidence: 0.94,
+    verified_data: {
+      drug_class: "nsaid",
+      must_finish_course: false,
+      medicineName: "Meloxicam 7.5 mg",
+      dosageAmount: "1 biji",
+      frequencyPerDay: 2,
+      timingSlots: ["morning", "night"],
+      mealRelation: "after_meal",
+      translations: {
+        ms: "Ambil satu biji selepas makan pada waktu pagi dan malam.",
+        zh: "早晚饭后各服一粒。",
+        yue: "朝早同夜晚食飯後各食一粒。",
+        ta: "காலை மற்றும் இரவு உணவுக்குப் பின் ஒரு மாத்திரை எடுத்துக்கொள்ளவும்.",
+      },
+      medicineFunction: {
+        ms: "Ubat tahan sakit dan surut radang sendi atau otot",
+        zh: "缓解疼痛及消炎药",
+        yue: "止痛消炎藥",
+        ta: "வலி மற்றும் வீக்கத்தைக் குறைக்கும் மருந்து",
+      },
+      courseCompletion: "follow_doctor",
+      warnings: "",
+      warningTranslations: { ms: "", zh: "", yue: "", ta: "" },
+      needsReview: false,
+      reviewReason: null,
+    },
+  };
+
+  const merged = medicineValidator.mergeAuditResponse(pass1, report, pass2AuditPayload);
+  assert.ok(merged, "merged Pass 2 result must succeed");
+  assert.equal(merged.medicineName, "Meloxicam 7.5 mg");
+  assert.equal(merged.verificationStatus, "corrected");
+  assert.equal(merged.courseCompletion, "follow_doctor");
+  assert.equal(merged.warnings, "");
+  assert.equal(merged.warningTranslations.ms, "");
+  assert.equal(merged.needsReview, false);
+  assert.equal(merged.drugClass, "nsaid");
+  assert.ok(merged.correctionsMade.length >= 3);
+
+  // Defense-in-depth: even if Pass 2 fixed the drug name to Meloxicam 7.5 mg
+  // but mistakenly left must_finish + antibiotic warning, mergeAuditResponse strips them!
+  const leakyPass2 = {
+    ...pass2AuditPayload,
+    verified_data: {
+      ...pass2AuditPayload.verified_data,
+      must_finish_course: true,
+      courseCompletion: "must_finish",
+      warnings: "Habiskan semua antibiotik\nAmbil selepas makan jika pedih perut",
+      warningTranslations: {
+        ms: "Habiskan semua antibiotik\nAmbil selepas makan jika pedih perut",
+        zh: "服完所有抗生素\n如胃部不适请饭后服用",
+        yue: "食晒所有抗生素\n如果胃痛請食飯後食",
+        ta: "அனைத்து ஆன்டிபயாடிக் முடிக்கவும்\nவயிற்று வலி இருந்தால் உணவுக்குப் பின் எடுக்கவும்",
+      },
+    },
+  };
+  const sanitized = medicineValidator.mergeAuditResponse(pass1, report, leakyPass2);
+  assert.equal(sanitized.courseCompletion, "follow_doctor", "non-antibiotic must never retain must_finish");
+  assert.ok(!/antibiotik|habiskan/i.test(sanitized.warnings), "antibiotic line must be stripped");
+  assert.equal(sanitized.warnings, "Ambil selepas makan jika pedih perut", "non-antibiotic lines survive");
+  assert.ok(!/抗生素/.test(sanitized.warningTranslations.zh));
+
+  // Route-level two-pass integration check (Pass 1 -> Layer 2 -> Pass 2)
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.ILMU_API_KEY;
+  const originalMode = process.env.FACT_CHECK_MODE;
+  process.env.ILMU_API_KEY = "test-key";
+  process.env.FACT_CHECK_MODE = "always";
+
+  const capturedBodies = [];
+  try {
+    let callIdx = 0;
+    globalThis.fetch = async (_url, init) => {
+      capturedBodies.push(JSON.parse(init.body));
+      callIdx += 1;
+      const content = callIdx === 1 ? JSON.stringify(rawPass1Failure) : JSON.stringify(pass2AuditPayload);
+      return new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: "stop", message: { role: "assistant", content } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const res = await POST(
+      new Request("http://localhost/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg" }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(capturedBodies.length, 2, "must perform both Pass 1 and Pass 2 vision calls");
+    const pass2UserText = JSON.stringify(capturedBodies[1].messages[1].content);
+    assert.ok(pass2UserText.includes("Meloxicam 7.5 mg"), "Pass 2 prompt must include Layer 2 candidate");
+    assert.ok(pass2UserText.includes("indication_drug_mismatch"), "Pass 2 prompt must include validator flags");
+    assert.equal(body.medicineName, "Meloxicam 7.5 mg");
+    assert.equal(body.verificationStatus, "corrected");
+    assert.equal(body.courseCompletion, "follow_doctor");
+    assert.equal(body.warnings, "");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.ILMU_API_KEY;
+    else process.env.ILMU_API_KEY = originalKey;
+    if (originalMode === undefined) delete process.env.FACT_CHECK_MODE;
+    else process.env.FACT_CHECK_MODE = originalMode;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 11 — Genuine antibiotic (Amoxicillin 500mg with ticked box) preserves must_finish
+// ---------------------------------------------------------------------------
+async function testGenuineAntibioticPreserved({ scanResult, medicineValidator }) {
+  const { POST } = await import(
+    pathToFileURL(path.join(buildDir, "app/api/scan/route.js")).href
+  );
+
+  const rawAmoxPass1 = {
+    handwritten_indication: "INFECTION",
+    raw_ocr_drug_name: "Amoxicillin 500mg",
+    normalized_drug_name: "Amoxicillin 500mg",
+    drug_class: "antibiotic",
+    dosage: "1 kapsul",
+    meal_rule: "after_meal",
+    checkbox_states: {
+      gastric_pain_after_food: "unchecked",
+      drowsiness_avoid_alcohol: "unchecked",
+      complete_antibiotic_course: "checked",
+    },
+    must_finish_course: true,
+    extraction_confidence: 0.96,
+    medicineName: "Amoxicillin 500mg",
+    dosageAmount: "1 kapsul",
+    frequencyPerDay: 3,
+    timingSlots: ["morning", "afternoon", "night"],
+    mealRelation: "after_meal",
+    translations: {
+      ms: "Ambil satu kapsul selepas makan tiga kali sehari pada waktu pagi, tengah hari, dan malam.",
+      zh: "每天三次，早午晚饭后各服一粒胶囊。",
+      yue: "每日三次，朝早、晏晝同夜晚食飯後各食一粒膠囊。",
+      ta: "தினமும் மூன்று முறை காலை, மதியம் மற்றும் இரவு உணவுக்குப் பின் ஒரு காப்ஸ்யூல் எடுக்கவும்.",
+    },
+    medicineFunction: {
+      ms: "Antibiotik untuk merawat jangkitan bakteria",
+      zh: "治疗细菌感染的抗生素",
+      yue: "醫治細菌感染嘅抗生素",
+      ta: "பாக்டீரியா தொற்றை குணப்படுத்தும் ஆன்டிபயாடிக்",
+    },
+    courseCompletion: "must_finish",
+    warnings: "Habiskan semua antibiotik\nJika ruam berlaku, hentikan ubat dan jumpa doktor",
+    warningTranslations: {
+      ms: "Habiskan semua antibiotik\nJika ruam berlaku, hentikan ubat dan jumpa doktor",
+      zh: "必须服完整个抗生素疗程\n如出现皮疹请停药就医",
+      yue: "一定要食晒成個抗生素療程\n如果出疹請停藥睇醫生",
+      ta: "ஆன்டிபயாடிக் மருந்தை முழுமையாக முடிக்கவும்\nசொறி ஏற்பட்டால் நிறுத்தி மருத்துவரை அணுகவும்",
+    },
+    needsReview: false,
+    reviewReason: null,
+  };
+
+  const pass1 = scanResult.normalizePass1Extraction(rawAmoxPass1);
+  assert.ok(pass1);
+  const report = medicineValidator.validateExtraction(pass1);
+  assert.equal(report.isValid, true, "clean Amoxicillin 500mg with ticked box must have zero flags");
+  assert.equal(report.hasCriticalFlags, false);
+  assert.equal(report.effectiveDrugClass, "antibiotic");
+  assert.equal(report.matchedDrug?.canonicalName, "Amoxicillin");
+  assert.equal(report.shouldRunFactCheck, false);
+
+  const pass2Verified = {
+    verification_status: "verified",
+    corrections_made: [],
+    confidence: 0.97,
+    verified_data: {
+      drug_class: "antibiotic",
+      must_finish_course: true,
+      medicineName: "Amoxicillin 500mg",
+      dosageAmount: "1 kapsul",
+      frequencyPerDay: 3,
+      timingSlots: ["morning", "afternoon", "night"],
+      mealRelation: "after_meal",
+      translations: rawAmoxPass1.translations,
+      medicineFunction: rawAmoxPass1.medicineFunction,
+      courseCompletion: "must_finish",
+      warnings: rawAmoxPass1.warnings,
+      warningTranslations: rawAmoxPass1.warningTranslations,
+      needsReview: false,
+      reviewReason: null,
+    },
+  };
+
+  const merged = medicineValidator.mergeAuditResponse(pass1, report, pass2Verified);
+  assert.ok(merged);
+  assert.equal(merged.verificationStatus, "verified");
+  assert.equal(merged.courseCompletion, "must_finish", "genuine antibiotic MUST keep courseCompletion = must_finish");
+  assert.ok(merged.warnings.includes("Habiskan semua antibiotik"), "antibiotic warning must remain intact");
+  assert.equal(merged.needsReview, false);
+  assert.equal(merged.drugClass, "antibiotic");
+
+  // Verify FACT_CHECK_MODE=conditional skips Pass 2 when clean
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.ILMU_API_KEY;
+  const originalMode = process.env.FACT_CHECK_MODE;
+  process.env.ILMU_API_KEY = "test-key";
+  process.env.FACT_CHECK_MODE = "conditional";
+
+  try {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(rawAmoxPass1) } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const res = await POST(
+      new Request("http://localhost/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/png" }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(calls, 1, "conditional mode must skip Pass 2 when Layer 2 finds zero flags & high confidence");
+    assert.equal(body.verificationStatus, "verified");
+    assert.equal(body.courseCompletion, "must_finish");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.ILMU_API_KEY;
+    else process.env.ILMU_API_KEY = originalKey;
+    if (originalMode === undefined) delete process.env.FACT_CHECK_MODE;
+    else process.env.FACT_CHECK_MODE = originalMode;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 12 — Low-confidence illegible label & NDJSON progress streaming
+// ---------------------------------------------------------------------------
+async function testLowConfidenceNeedsReview({ scanResult, medicineValidator }) {
+  const { POST } = await import(
+    pathToFileURL(path.join(buildDir, "app/api/scan/route.js")).href
+  );
+
+  // Empty / non-alpha OCR input edge case
+  const emptyCandidates = medicineValidator.findDrugCandidates("??? 50", null);
+  assert.equal(emptyCandidates.exactEntry, null);
+  assert.equal(emptyCandidates.candidates.length, 0);
+
+  const blurryPass1Raw = {
+    handwritten_indication: null,
+    raw_ocr_drug_name: "??? 50",
+    normalized_drug_name: "Unclear",
+    drug_class: "unknown",
+    dosage: "1 biji",
+    meal_rule: "after_meal",
+    checkbox_states: {
+      gastric_pain_after_food: "not_present",
+      drowsiness_avoid_alcohol: "not_present",
+      complete_antibiotic_course: "not_present",
+    },
+    must_finish_course: false,
+    extraction_confidence: 0.38,
+    medicineName: "Unclear",
+    dosageAmount: "1 biji",
+    frequencyPerDay: 1,
+    timingSlots: ["morning"],
+    mealRelation: "after_meal",
+    translations: {
+      ms: "Nama ubat tidak jelas pada label.",
+      zh: "药袋上的药名模糊不清。",
+      yue: "藥袋上面嘅藥名唔清楚。",
+      ta: "மருந்தின் பெயர் தெளிவாகத் தெரியவில்லை.",
+    },
+    warnings: "",
+    needsReview: true,
+    reviewReason: "Tulisan tangan nama ubat terlalu kabur untuk dibaca dengan selamat.",
+  };
+
+  const pass1 = scanResult.normalizePass1Extraction(blurryPass1Raw);
+  assert.ok(pass1);
+  const report = medicineValidator.validateExtraction(pass1);
+  assert.equal(report.hasCriticalFlags, true);
+  assert.ok(report.flags.some((f) => f.code === "low_extraction_confidence"));
+
+  // Even if Pass 2 accidentally claims "verified" with low confidence (0.45) or "Unclear" name,
+  // mergeAuditResponse MUST escalate to needs_review!
+  const lowConfPass2 = {
+    verification_status: "verified",
+    corrections_made: [],
+    confidence: 0.45,
+    verified_data: {
+      drug_class: "unknown",
+      must_finish_course: false,
+      medicineName: "Unclear",
+      dosageAmount: "1 biji",
+      frequencyPerDay: 1,
+      timingSlots: ["morning"],
+      mealRelation: "after_meal",
+      translations: blurryPass1Raw.translations,
+      warnings: "",
+      needsReview: false,
+      reviewReason: null,
+    },
+  };
+
+  const merged = medicineValidator.mergeAuditResponse(pass1, report, lowConfPass2);
+  assert.ok(merged);
+  assert.equal(merged.verificationStatus, "needs_review", "low-confidence illegible scan must force needs_review");
+  assert.equal(merged.needsReview, true, "needsReview boolean must be forced to true");
+  assert.ok(typeof merged.reviewReason === "string" && merged.reviewReason.trim().length > 0);
+
+  //Impossible strength on known drug ("Meloxicam 75 mg") unresolved after Pass 2 -> needs_review
+  const impossibleStrengthMerged = medicineValidator.mergeAuditResponse(
+    pass1,
+    report,
+    {
+      verification_status: "corrected",
+      corrections_made: ["Read as Meloxicam 75 mg"],
+      confidence: 0.91,
+      verified_data: {
+        ...lowConfPass2.verified_data,
+        drug_class: "nsaid",
+        medicineName: "Meloxicam 75 mg",
+      },
+    },
+  );
+  assert.equal(
+    impossibleStrengthMerged.verificationStatus,
+    "needs_review",
+    "impossible strength (Meloxicam 75 mg) must trigger needs_review",
+  );
+  assert.equal(impossibleStrengthMerged.needsReview, true);
+
+  // Verify NDJSON two-stage streaming emits stage:extracting -> stage:verifying -> result
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.ILMU_API_KEY;
+  process.env.ILMU_API_KEY = "test-key";
+
+  try {
+    let callIdx = 0;
+    globalThis.fetch = async () => {
+      callIdx += 1;
+      const payload =
+        callIdx === 1
+          ? blurryPass1Raw
+          : {
+              verification_status: "needs_review",
+              corrections_made: [],
+              confidence: 0.42,
+              verified_data: {
+                ...lowConfPass2.verified_data,
+                needsReview: true,
+                reviewReason: "Tulisan nama ubat kabur. Sila rujuk ahli farmasi.",
+              },
+            };
+      return new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(payload) } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const res = await POST(
+      new Request("http://localhost/api/scan", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson",
+        },
+        body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/png" }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    assert.ok(res.headers.get("content-type")?.includes("application/x-ndjson"));
+    const lines = (await res.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(lines.length, 3);
+    assert.deepEqual(lines[0], { type: "stage", stage: "extracting" });
+    assert.deepEqual(lines[1], { type: "stage", stage: "verifying" });
+    assert.equal(lines[2].type, "result");
+    assert.equal(lines[2].data.verificationStatus, "needs_review");
+    assert.equal(lines[2].data.needsReview, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.ILMU_API_KEY;
+    else process.env.ILMU_API_KEY = originalKey;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
 async function main() {
@@ -676,6 +1159,7 @@ async function main() {
   const doseService = await import(pathToFileURL(path.join(buildDir, "lib/dose-service.js")).href);
   const alarmTypes = await import(pathToFileURL(path.join(buildDir, "lib/alarm-types.js")).href);
   const scanResult = await import(pathToFileURL(path.join(buildDir, "lib/scan-result.js")).href);
+  const medicineValidator = await import(pathToFileURL(path.join(buildDir, "lib/medicineValidator.js")).href);
   const tts = await import(pathToFileURL(path.join(buildDir, "lib/tts.js")).href);
 
   const tests = [
@@ -688,6 +1172,9 @@ async function main() {
     ["scan finish_reason rejection", () => testScanFinishReason()],
     ["Cantonese voice selection", () => testCantoneseVoiceSelection({ tts })],
     ["stale playback cancellation", () => testStalePlaybackCancellation({ tts })],
+    ["MOLAXICON 75 + PAIN + unchecked antibiotic regression", () => testMolaxiconRegression({ scanResult, medicineValidator })],
+    ["genuine antibiotic (Amoxicillin 500mg) preserves must_finish", () => testGenuineAntibioticPreserved({ scanResult, medicineValidator })],
+    ["low-confidence illegible label & NDJSON stage stream", () => testLowConfidenceNeedsReview({ scanResult, medicineValidator })],
   ];
 
   let failures = 0;
