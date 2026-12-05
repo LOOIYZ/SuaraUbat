@@ -8,7 +8,7 @@ import { isAudioUnlocked, playChime, unlockAudio } from "../../lib/chime";
 import { api, ApiError } from "../../lib/client-api";
 import { formatClock, slotMeta, voiceLanguages } from "../../lib/dose-format";
 import { getVoiceLanguage, setVoiceLanguage, showReminder } from "../../lib/reminder-prefs";
-import { speakInstruction, type TtsLanguage } from "../../lib/tts";
+import { speakInstruction, stopSpeaking, type TtsLanguage } from "../../lib/tts";
 import { useUiLanguage } from "../../lib/ui-i18n";
 
 type PermState = NotificationPermission | "unsupported";
@@ -73,11 +73,11 @@ export default function RemindersPage() {
       await playChime();
       setFeedback(
         nextPerm === "denied"
-          ? "Bunyi peringatan aktif, tetapi notifikasi pelayar disekat. · Sound enabled; browser notifications are blocked."
-          : "Peringatan bunyi & notifikasi diaktifkan. · Sound and alerts enabled.",
+          ? t.reminders.soundBlockedFeedback
+          : t.reminders.soundActiveFeedback,
       );
     } else {
-      setFeedback("Bunyi tidak dapat diaktifkan pada pelayar ini. · Audio could not be unlocked.");
+      setFeedback(t.reminders.audioUnlockFailed);
     }
   }
 
@@ -101,7 +101,7 @@ export default function RemindersPage() {
       setAlarms(res.alarms);
       const updated = res.alarms.slots[slot];
       setFeedback(
-        `${slotMeta[slot].ms}: ${updated.enabled ? formatClock(updated.time) : "Dimatikan · Off"}`,
+        `${t.slots[slot]}: ${updated.enabled ? formatClock(updated.time, t.locale) : t.reminders.alarmOff}`,
       );
     } catch (cause) {
       setAlarms(previous);
@@ -123,9 +123,7 @@ export default function RemindersPage() {
       const { dueReminders } = await api.alarms.due(slot);
       const payload = dueReminders[0];
       if (!payload) {
-        setFeedback(
-          `Tiada ubat belum diambil untuk waktu ${slotMeta[slot].ms.toLowerCase()}. · No untaken medicines scheduled for ${slotMeta[slot].en.toLowerCase()}.`,
-        );
+        setFeedback(t.reminders.noUntakenMeds.replace("{slot}", t.slots[slot].toLowerCase()));
       } else {
         showReminder(payload);
       }
@@ -137,6 +135,7 @@ export default function RemindersPage() {
   }
 
   function selectVoice(language: TtsLanguage) {
+    stopSpeaking();
     setVoiceLang(language);
     setVoiceLanguage(language);
     setFeedback("");
@@ -144,9 +143,9 @@ export default function RemindersPage() {
 
   function previewVoice() {
     const started = speakInstruction(sampleVoice[voiceLang], voiceLang, () => {
-      setFeedback("Suara tidak dapat dimainkan. · Voice playback failed.");
+      setFeedback(t.reminders.voicePlaybackFailed);
     });
-    if (!started) setFeedback("Suara tidak disokong pada pelayar ini. · Voice unavailable.");
+    if (!started) setFeedback(t.reminders.voiceUnavailable);
   }
 
   const alertsActive = audioReady && (permission === "granted" || permission === "unsupported");
@@ -224,7 +223,7 @@ export default function RemindersPage() {
 
                   <div className="alarm-label">
                     <strong>{t.slots[slot]}</strong>
-                    <span>{formatClock(config.time)}</span>
+                    <span>{formatClock(config.time, t.locale)}</span>
                     <input
                       type="time"
                       className="alarm-time-input"

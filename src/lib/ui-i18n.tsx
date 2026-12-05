@@ -72,6 +72,8 @@ export type UiCopy = {
     loadingSample: string;
     noMedsInSlot: string;
     medsCount: string;
+    showMeds: string;
+    hideMeds: string;
     alarmOn: string;
     alarmOff: string;
     takenBtn: string;
@@ -121,6 +123,40 @@ export type UiCopy = {
     voiceTitle: string;
     voiceSub: string;
     previewVoice: string;
+    soundActiveFeedback: string;
+    soundBlockedFeedback: string;
+    audioUnlockFailed: string;
+    alarmOff: string;
+    noUntakenMeds: string;
+    voicePlaybackFailed: string;
+    voiceUnavailable: string;
+  };
+  reminderDialog: {
+      testEyebrow: string;
+      eyebrow: string;
+      titlePrefix: string;
+      countLine: string;
+      allDone: string;
+      listenAgain: string;
+      snooze: string;
+      close: string;
+      notificationTitle: string;
+    };
+  review: {
+    bannerTitle: string;
+    bannerSub: string;
+    bannerSubPaused: string;
+    confirm: string;
+    rescan: string;
+    confirmedNote: string;
+    playVoicePaused: string;
+    playVoicePausedSub: string;
+    dosageSavedLocal: string;
+    dosageSavedSession: string;
+    confirmedFeedback: string;
+    sampleLoadError: string;
+    viewScannedPhoto: string;
+    scannedPhotoAlt: string;
   };
   slots: Record<ScheduleSlot, string>;
   meals: Record<MealRelation, string>;
@@ -150,10 +186,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     nav: { scan: "Scan", myMeds: "My Meds" },
     header: { tutorial: "Guide", switchLang: "Change UI language" },
     scan: {
-      eyebrow: "Label Reader",
-      titleLine1: "Read your",
-      titleAccent: "medicine label.",
-      subtitle: "Take a photo of your medicine bag to read, hear, or schedule the instructions.",
+      eyebrow: "",
+      titleLine1: "Take a photo of your",
+      titleAccent: "medicine bag.",
+      subtitle: "We'll read it to you.",
       guideLine1: "Keep the whole",
       guideLine2: "label in view.",
       scanBtn: "Scan Medicine",
@@ -177,7 +213,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       mealRuleLabel: "Meal rule",
       playVoice: "Play Voice",
       playVoiceSub: "Listen aloud",
-      addToSchedule: "Add to schedule",
+      addToSchedule: "Save to My Meds",
       addingToSchedule: "Saving to schedule…",
       savedToSchedule: "Saved to your schedule.",
       viewMyMeds: "View My Meds",
@@ -197,6 +233,8 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       loadingSample: "Loading sample…",
       noMedsInSlot: "No medicines for this time.",
       medsCount: "medicines",
+      showMeds: "Show",
+      hideMeds: "Hide",
       alarmOn: "Alarm on",
       alarmOff: "Alarm off",
       takenBtn: "Mark as Taken",
@@ -246,6 +284,40 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       voiceTitle: "Auto-voice language",
       voiceSub: "Spoken language when an alarm rings",
       previewVoice: "Preview voice",
+      soundActiveFeedback: "Sound and alerts enabled.",
+      soundBlockedFeedback: "Sound enabled; browser notifications are blocked.",
+      audioUnlockFailed: "Audio could not be unlocked on this browser.",
+      alarmOff: "Off",
+      noUntakenMeds: "No untaken medicines scheduled for {slot}.",
+      voicePlaybackFailed: "Voice playback failed.",
+      voiceUnavailable: "Voice unavailable on this browser.",
+    },
+    reminderDialog: {
+      testEyebrow: "Test",
+      eyebrow: "Reminder",
+      titlePrefix: "Medicine time",
+      countLine: "{count} medicine(s) to take",
+      allDone: "Well done! All taken.",
+      listenAgain: "Listen again",
+      snooze: "{minutes} min more",
+      close: "Close",
+      notificationTitle: "Medicine time · {slot}",
+    },
+    review: {
+      bannerTitle: "Please check the medicine name with a pharmacist or doctor",
+      bannerSub: "Verify the medicine name and dosage with a pharmacist or doctor.",
+      bannerSubPaused: "Voice playback is paused until you confirm or rescan.",
+      confirm: "I have checked",
+      rescan: "Rescan",
+      confirmedNote: "Label confirmed",
+      playVoicePaused: "Play Voice (Paused)",
+      playVoicePausedSub: "Paused — confirm the label above or rescan first",
+      dosageSavedLocal: "Dosage text saved on this device.",
+      dosageSavedSession: "Dosage text confirmed for this session.",
+      confirmedFeedback: "Confirmed — you can now tap Play Voice.",
+      sampleLoadError: "Could not load the sample clinic bag.",
+      viewScannedPhoto: "View scanned label photo",
+      scannedPhotoAlt: "Scanned label photo",
     },
     slots: { morning: "Morning", afternoon: "Afternoon", night: "Night", as_needed: "As needed" },
     meals: { before_meal: "Before meal", after_meal: "After meal", anytime: "Any time" },
@@ -294,10 +366,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     nav: { scan: "Imbas", myMeds: "Ubat Saya" },
     header: { tutorial: "Panduan", switchLang: "Tukar bahasa paparan" },
     scan: {
-      eyebrow: "Imbas Label",
-      titleLine1: "Baca label",
-      titleAccent: "ubat anda.",
-      subtitle: "Ambil gambar beg ubat anda untuk membaca, mendengar, atau menjadualkan arahannya.",
+      eyebrow: "",
+      titleLine1: "Ambil gambar",
+      titleAccent: "beg ubat anda.",
+      subtitle: "Kami akan bacakannya untuk anda.",
       guideLine1: "Pastikan seluruh",
       guideLine2: "label jelas.",
       scanBtn: "Imbas Ubat",
@@ -321,7 +393,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       mealRuleLabel: "Waktu makan",
       playVoice: "Dengar Suara",
       playVoiceSub: "Mainkan arahan suara",
-      addToSchedule: "Simpan ke Jadual",
+      addToSchedule: "Simpan ke Ubat Saya",
       addingToSchedule: "Menyimpan ke jadual…",
       savedToSchedule: "Disimpan ke jadual anda.",
       viewMyMeds: "Lihat Ubat Saya",
@@ -341,6 +413,8 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       loadingSample: "Memuatkan contoh…",
       noMedsInSlot: "Tiada ubat untuk waktu ini.",
       medsCount: "ubat",
+      showMeds: "Tunjuk",
+      hideMeds: "Sembunyi",
       alarmOn: "Peringatan on",
       alarmOff: "Peringatan off",
       takenBtn: "Sudah Makan",
@@ -390,6 +464,40 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       voiceTitle: "Bahasa suara automatik",
       voiceSub: "Bahasa suara apabila penggera berbunyi",
       previewVoice: "Dengar contoh suara",
+      soundActiveFeedback: "Peringatan bunyi & notifikasi diaktifkan.",
+      soundBlockedFeedback: "Bunyi peringatan aktif, tetapi notifikasi pelayar disekat.",
+      audioUnlockFailed: "Bunyi tidak dapat diaktifkan pada pelayar ini.",
+      alarmOff: "Dimatikan",
+      noUntakenMeds: "Tiada ubat belum diambil untuk waktu {slot}.",
+      voicePlaybackFailed: "Suara tidak dapat dimainkan.",
+      voiceUnavailable: "Suara tidak disokong pada pelayar ini.",
+    },
+    reminderDialog: {
+      testEyebrow: "Ujian",
+      eyebrow: "Peringatan",
+      titlePrefix: "Masa ubat",
+      countLine: "{count} ubat perlu diambil",
+      allDone: "Bagus! Semua sudah diambil.",
+      listenAgain: "Dengar lagi",
+      snooze: "{minutes} minit lagi",
+      close: "Tutup",
+      notificationTitle: "Masa ubat {slot}",
+    },
+    review: {
+      bannerTitle: "Sila semak nama ubat bersama ahli farmasi / doktor",
+      bannerSub: "Sila sahkan nama ubat dan dos dengan ahli farmasi atau doktor.",
+      bannerSubPaused: "Suara dijeda sehingga anda sahkan atau imbas semula.",
+      confirm: "Saya sudah semak",
+      rescan: "Imbas semula",
+      confirmedNote: "Label disahkan",
+      playVoicePaused: "Dengar Suara (Dijeda)",
+      playVoicePausedSub: "Dijeda — sahkan label di atas atau imbas semula dahulu",
+      dosageSavedLocal: "Teks dos disimpan pada peranti ini.",
+      dosageSavedSession: "Teks dos disahkan untuk sesi ini.",
+      confirmedFeedback: "Disahkan. Anda kini boleh tekan Dengar Suara.",
+      sampleLoadError: "Contoh beg ubat tidak dapat dimuatkan.",
+      viewScannedPhoto: "Lihat gambar label diimbas",
+      scannedPhotoAlt: "Foto label diimbas",
     },
     slots: { morning: "Pagi", afternoon: "Tengah Hari", night: "Malam", as_needed: "Bila Perlu" },
     meals: { before_meal: "Sebelum makan", after_meal: "Selepas makan", anytime: "Bila-bila masa" },
@@ -438,10 +546,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     nav: { scan: "扫描", myMeds: "我的药物" },
     header: { tutorial: "指南", switchLang: "切换界面语言" },
     scan: {
-      eyebrow: "药袋识别",
-      titleLine1: "轻松读懂",
-      titleAccent: "药袋说明。",
-      subtitle: "拍下药袋照片，即可阅读、收听语音或加入每日服药计划。",
+      eyebrow: "",
+      titleLine1: "拍下您的",
+      titleAccent: "药袋照片。",
+      subtitle: "我们会读给您听。",
       guideLine1: "请将完整标签",
       guideLine2: "置于画面内。",
       scanBtn: "扫描药袋",
@@ -465,7 +573,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       mealRuleLabel: "服药时间",
       playVoice: "播放语音",
       playVoiceSub: "朗读服药说明",
-      addToSchedule: "加入服药计划",
+      addToSchedule: "保存到我的药物",
       addingToSchedule: "正在保存…",
       savedToSchedule: "已保存到您的服药计划。",
       viewMyMeds: "查看我的药物",
@@ -485,6 +593,8 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       loadingSample: "正在加载示例…",
       noMedsInSlot: "此时段无需服药。",
       medsCount: "种药物",
+      showMeds: "展开",
+      hideMeds: "收起",
       alarmOn: "提醒已开",
       alarmOff: "提醒已关",
       takenBtn: "已服药",
@@ -534,6 +644,40 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       voiceTitle: "自动语音语言",
       voiceSub: "闹钟响起时自动朗读的语言",
       previewVoice: "试听语音",
+      soundActiveFeedback: "铃声与通知已启用。",
+      soundBlockedFeedback: "铃声已启用，但浏览器通知被拦截。",
+      audioUnlockFailed: "此浏览器无法启用声音。",
+      alarmOff: "已关",
+      noUntakenMeds: "此时段没有待服用的药物。",
+      voicePlaybackFailed: "语音播放失败。",
+      voiceUnavailable: "此浏览器不支持语音。",
+    },
+    reminderDialog: {
+      testEyebrow: "测试",
+      eyebrow: "提醒",
+      titlePrefix: "服药时间",
+      countLine: "有 {count} 种药物需要服用",
+      allDone: "很好！全部已服用。",
+      listenAgain: "再听一遍",
+      snooze: "{minutes} 分钟后再提醒",
+      close: "关闭",
+      notificationTitle: "服药时间 · {slot}",
+    },
+    review: {
+      bannerTitle: "请与药剂师或医生核对药名",
+      bannerSub: "请与药剂师或医生确认药品名称和剂量。",
+      bannerSubPaused: "语音播放已暂停，请先确认或重新扫描。",
+      confirm: "我已核对",
+      rescan: "重新扫描",
+      confirmedNote: "标签已确认",
+      playVoicePaused: "播放语音（已暂停）",
+      playVoicePausedSub: "已暂停 — 请先确认上方标签或重新扫描",
+      dosageSavedLocal: "剂量文字已保存在此设备上。",
+      dosageSavedSession: "剂量文字已在本次会话中确认。",
+      confirmedFeedback: "已确认 — 现在可以点击“播放语音”。",
+      sampleLoadError: "无法加载示例药袋。",
+      viewScannedPhoto: "查看已扫描的标签照片",
+      scannedPhotoAlt: "已扫描的标签照片",
     },
     slots: { morning: "早上", afternoon: "中午", night: "晚上", as_needed: "需要时" },
     meals: { before_meal: "饭前", after_meal: "饭后", anytime: "任何时间" },
@@ -582,10 +726,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     nav: { scan: "ஸ்கேன்", myMeds: "என் மருந்து" },
     header: { tutorial: "வழிகாட்டி", switchLang: "மொழியை மாற்றவும்" },
     scan: {
-      eyebrow: "லேபிள் வாசிப்பான்",
-      titleLine1: "உங்கள் மருந்து",
-      titleAccent: "லேபிளைப் படியுங்கள்.",
-      subtitle: "மருந்துப் பையின் புகைப்படம் எடுத்து படிக்கவும், கேட்கவும் அல்லது அட்டவணையில் சேர்க்கவும்.",
+      eyebrow: "",
+      titleLine1: "உங்கள் மருந்துப் பையின்",
+      titleAccent: "புகைப்படம் எடுங்கள்.",
+      subtitle: "நாங்கள் உங்களுக்கு வாசித்துக் காட்டுவோம்.",
       guideLine1: "முழு லேபிளும்",
       guideLine2: "தெளிவாக இருக்கட்டும்.",
       scanBtn: "மருந்தை ஸ்கேன் செய்",
@@ -609,7 +753,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       mealRuleLabel: "உணவு நேரம்",
       playVoice: "குரலில் கேள்",
       playVoiceSub: "வழிமுறையைக் கேட்கவும்",
-      addToSchedule: "அட்டவணையில் சேர்",
+      addToSchedule: "என் மருந்துகளில் சேமி",
       addingToSchedule: "சேமிக்கிறது…",
       savedToSchedule: "உங்கள் அட்டவணையில் சேமிக்கப்பட்டது.",
       viewMyMeds: "என் மருந்துகளைப் பார்",
@@ -629,6 +773,8 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       loadingSample: "ஏற்றுகிறது…",
       noMedsInSlot: "இந்த நேரத்திற்கு மருந்து இல்லை.",
       medsCount: "மருந்துகள்",
+      showMeds: "காட்டு",
+      hideMeds: "மறை",
       alarmOn: "அலாரம் ஆன்",
       alarmOff: "அலாரம் ஆஃப்",
       takenBtn: "எடுத்துக்கொண்டேன்",
@@ -678,6 +824,40 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       voiceTitle: "தானியங்கி குரல் மொழி",
       voiceSub: "அலாரம் ஒலிக்கும்போது பேசும் மொழி",
       previewVoice: "குரலைக் கேள்",
+      soundActiveFeedback: "ஒலி மற்றும் அறிவிப்புகள் இயக்கப்பட்டுள்ளன.",
+      soundBlockedFeedback: "ஒலி இயக்கப்பட்டுள்ளது; உலாவி அறிவிப்புகள் தடுக்கப்பட்டுள்ளன.",
+      audioUnlockFailed: "இந்த உலாவியில் ஒலியை இயக்க முடியவில்லை.",
+      alarmOff: "அணைக்கப்பட்டது",
+      noUntakenMeds: "இந்த நேரத்தில் எடுக்காத மருந்துகள் இல்லை.",
+      voicePlaybackFailed: "குரல் இயக்க முடியவில்லை.",
+      voiceUnavailable: "இந்த உலாவியில் குரல் ஆதரவு இல்லை.",
+    },
+    reminderDialog: {
+      testEyebrow: "சோதனை",
+      eyebrow: "நினைவூட்டல்",
+      titlePrefix: "மருந்து நேரம்",
+      countLine: "{count} மருந்துகள் எடுக்க வேண்டும்",
+      allDone: "நன்று! அனைத்தையும் எடுத்துவிட்டீர்கள்.",
+      listenAgain: "மீண்டும் கேள்",
+      snooze: "{minutes} நிமிடம் பிறகு",
+      close: "மூடு",
+      notificationTitle: "மருந்து நேரம் · {slot}",
+    },
+    review: {
+      bannerTitle: "மருந்தின் பெயரை மருந்தாளர் அல்லது மருத்துவரிடம் சரிபார்க்கவும்",
+      bannerSub: "மருந்தின் பெயரையும் அளவையும் மருந்தாளர் அல்லது மருத்துவருடன் உறுதிப்படுத்தவும்.",
+      bannerSubPaused: "நீங்கள் உறுதிப்படுத்தும் வரை குரல் இயக்கம் நிறுத்தப்பட்டுள்ளது.",
+      confirm: "நான் சரிபார்த்தேன்",
+      rescan: "மீண்டும் ஸ்கேன்",
+      confirmedNote: "லேபிள் உறுதிப்படுத்தப்பட்டது",
+      playVoicePaused: "குரலில் கேள் (நிறுத்தப்பட்டது)",
+      playVoicePausedSub: "நிறுத்தப்பட்டது — மேலே உள்ள லேபிளை உறுதிப்படுத்தவும் அல்லது மீண்டும் ஸ்கேன் செய்யவும்",
+      dosageSavedLocal: "அளவு உரை இந்தச் சாதனத்தில் சேமிக்கப்பட்டது.",
+      dosageSavedSession: "அளவு உரை இந்த அமர்வில் உறுதிப்படுத்தப்பட்டது.",
+      confirmedFeedback: "உறுதிப்படுத்தப்பட்டது — இப்போது குரலில் கேள் பொத்தானை அழுத்தலாம்.",
+      sampleLoadError: "மாதிரி மருந்துப் பையை ஏற்ற முடியவில்லை.",
+      viewScannedPhoto: "ஸ்கேன் செய்த லேபிள் புகைப்படத்தைப் பார்",
+      scannedPhotoAlt: "ஸ்கேன் செய்த லேபிள் புகைப்படம்",
     },
     slots: { morning: "காலை", afternoon: "மதியம்", night: "இரவு", as_needed: "தேவைப்படும்போது" },
     meals: { before_meal: "உணவுக்கு முன்", after_meal: "உணவுக்குப் பின்", anytime: "எப்போதும்" },

@@ -383,7 +383,7 @@ export default function Home() {
       const file = new File([blob], "sample-clinic-bag.jpg", { type: "image/jpeg" });
       await scanFile(file, "/sample-clinic-bag.jpg");
     } catch {
-      setError("Contoh beg ubat tidak dapat dimuatkan. · Could not load the sample clinic bag.");
+      setFeedback(t.review.sampleLoadError);
     }
   }
 
@@ -425,9 +425,9 @@ export default function Home() {
     setEditingReview(false);
     try {
       window.localStorage.setItem(savedScanKey, JSON.stringify({ result, edits }));
-      setFeedback("Dosage text saved on this device.");
+      setFeedback(t.review.dosageSavedLocal);
     } catch {
-      setFeedback("Dosage text confirmed for this session.");
+      setFeedback(t.review.dosageSavedSession);
     }
   }
 
@@ -448,7 +448,7 @@ export default function Home() {
     } catch {
       // Session confirmation still unlocks playback even if storage is unavailable.
     }
-    setFeedback("Disahkan. Anda kini boleh tekan Dengar Suara. · Confirmed — voice playback unlocked.");
+    setFeedback(t.review.confirmedFeedback);
   }
 
   function triggerRescan() {
@@ -499,7 +499,6 @@ export default function Home() {
   return (
     <main className="page" aria-labelledby="scan-heading" lang={t.locale}>
       <section className="page-head hero">
-        <p className="eyebrow">{t.scan.eyebrow}</p>
         <h1 id="scan-heading" className="display">
           {t.scan.titleLine1}<br /><em>{t.scan.titleAccent}</em>
         </h1>
@@ -648,14 +647,14 @@ export default function Home() {
                 onClick={() =>
                   setLightboxPhoto({
                     src: scannedPreviewUrl,
-                    title: result.medicineName || "Foto diimbas · Scanned label",
+                    title: result.medicineName || t.review.scannedPhotoAlt,
                     isSample: false,
                   })
                 }
-                aria-label="Lihat gambar label diimbas · View scanned label photo"
+                aria-label={t.review.viewScannedPhoto}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={scannedPreviewUrl} alt="Foto label diimbas" />
+                <img src={scannedPreviewUrl} alt={t.review.scannedPhotoAlt} />
               </button>
             )}
           </div>
@@ -665,12 +664,12 @@ export default function Home() {
               <div className="review-banner-head">
                 <Icon name="alert" />
                 <div>
-                  <strong className="review-banner-title" lang="ms">
-                    Sila semak nama ubat bersama ahli farmasi / doktor
+                  <strong className="review-banner-title" lang={t.locale}>
+                    {t.review.bannerTitle}
                   </strong>
-                  <p className="review-banner-sub">
-                    Please verify the medicine name and dosage with a pharmacist or doctor.
-                    {reviewPending ? " Voice playback is paused until you confirm or rescan." : ""}
+                  <p className="review-banner-sub" lang={t.locale}>
+                    {t.review.bannerSub}
+                    {reviewPending ? ` ${t.review.bannerSubPaused}` : ""}
                   </p>
                   {result.reviewReason && (
                     <p className="review-banner-reason">{result.reviewReason}</p>
@@ -686,7 +685,7 @@ export default function Home() {
                     onClick={confirmReviewBanner}
                   >
                     <Icon name="check" />
-                    <span>Saya sudah semak · Confirm</span>
+                    <span>{t.review.confirm}</span>
                   </button>
                   <button
                     type="button"
@@ -694,14 +693,14 @@ export default function Home() {
                     onClick={triggerRescan}
                   >
                     <Icon name="camera" />
-                    <span>Imbas semula · Rescan</span>
+                    <span>{t.review.rescan}</span>
                   </button>
                 </div>
               ) : (
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                   <span className="review-confirmed-note">
                     <Icon name="check" />
-                    <span>Label disahkan · Confirmed</span>
+                    <span>{t.review.confirmedNote}</span>
                   </span>
                   <button
                     type="button"
@@ -709,7 +708,7 @@ export default function Home() {
                     onClick={triggerRescan}
                   >
                     <Icon name="camera" />
-                    <span>Imbas semula · Rescan</span>
+                    <span>{t.review.rescan}</span>
                   </button>
                 </div>
               )}
@@ -876,30 +875,29 @@ export default function Home() {
             >
               <span className="btn-badge"><Icon name="speaker" /></span>
               <span className="btn-stack">
-                <strong>{reviewPending ? `${t.scan.playVoice} (Paused)` : t.scan.playVoice}</strong>
+                <strong>{reviewPending ? t.review.playVoicePaused : t.scan.playVoice}</strong>
                 <span>
                   {reviewPending
-                    ? "Paused — confirm label above or rescan first"
+                    ? t.review.playVoicePausedSub
                     : t.scan.playVoiceSub}
                 </span>
               </span>
             </button>
-
-            <hr className="divider" />
 
             {scheduled ? (
               <div className="notice notice-ok" role="status">
                 <Icon name="check" />
                 <div>
                   <strong>{t.scan.savedToSchedule}</strong>
-                  <p>
-                    <Link href="/today">{t.scan.viewMyMeds}</Link>
-                  </p>
+                  <Link href="/today" className="btn btn-primary btn-block notice-cta">
+                    <Icon name="chevron" />
+                    <span>{t.scan.viewMyMeds}</span>
+                  </Link>
                 </div>
               </div>
             ) : (
               <button
-                className="btn btn-secondary btn-block"
+                className="btn btn-primary btn-block"
                 type="button"
                 disabled={!canSchedule}
                 onClick={() => void addToSchedule()}

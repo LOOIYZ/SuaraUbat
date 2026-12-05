@@ -33,17 +33,28 @@ export function splitDose(dosage: string): { count: string | null; unit: string 
   return { count: match[1], unit: match[2] };
 }
 
-/** "13:05" → "1:05 ptg" style label in Malay 12-hour clock. */
-export function formatClock(time: string): string {
+/** Alarm "HH:mm" → localized 12-hour clock label, e.g. "8:00 pagi" / "上午8:00". */
+export function formatClock(time: string, locale = "ms-MY"): string {
   const [h, m] = time.split(":").map((part) => Number.parseInt(part, 10));
   if (Number.isNaN(h) || Number.isNaN(m)) return time;
-  const suffix = h < 12 ? "pagi" : h < 19 ? "ptg" : "malam";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+
+  if (locale.startsWith("ms")) {
+    // Intl's ms-MY day period switches to PTG all evening; Malay usage
+    // separates petang from malam at 19:00, matching the alarm slots.
+    const suffix = h < 12 ? "pagi" : h < 19 ? "ptg" : "malam";
+    const hour12 = h % 12 === 0 ? 12 : h % 12;
+    return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(2024, 0, 1, h, m));
 }
 
-/** Formats an ISO timestamp as an MYT clock label. */
-export function formatTakenAt(iso: string): string {
+/** Formats an ISO timestamp as an MYT clock label in the given locale. */
+export function formatTakenAt(iso: string, locale = "ms-MY"): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -52,7 +63,7 @@ export function formatTakenAt(iso: string): string {
     minute: "2-digit",
     hour12: false,
   }).format(date);
-  return formatClock(parts);
+  return formatClock(parts, locale);
 }
 
 /** Today's date in Malaysia as YYYY-MM-DD. */
@@ -65,8 +76,8 @@ export function malaysiaToday(now = new Date()): string {
   }).format(now);
 }
 
-export function formatLongDate(now = new Date()): string {
-  return new Intl.DateTimeFormat("ms-MY", {
+export function formatLongDate(now = new Date(), locale = "ms-MY"): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: "Asia/Kuala_Lumpur",
     weekday: "long",
     day: "numeric",

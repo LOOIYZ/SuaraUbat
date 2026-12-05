@@ -5,7 +5,6 @@ import { AppFooter, LanguageSwitcher } from "../components/language-switcher";
 import { OnboardingTutorial, TutorialButton } from "../components/onboarding-tutorial";
 import { ReminderCenter } from "../components/reminder-center";
 import { ThemeToggle, themeScript } from "../components/theme-toggle";
-import { Icon } from "../components/icons";
 import { UiLanguageProvider } from "../lib/ui-i18n";
 import "./globals.css";
 
@@ -39,7 +38,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <UiLanguageProvider>
           <div className="app-shell">
             <header className="app-header">
-              <span className="brand-mark"><Icon name="cross" strokeWidth={2.5} /></span>
               <span className="wordmark">Suara<em>Ubat</em></span>
               <div className="header-actions">
                 <LanguageSwitcher />

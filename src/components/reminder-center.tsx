@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DueReminderPayload } from "../lib/alarm-types";
 import { playChime } from "../lib/chime";
 import { api } from "../lib/client-api";
-import { formatClock, malaysiaToday, slotMeta } from "../lib/dose-format";
+import { formatClock, malaysiaToday } from "../lib/dose-format";
+import { useUiLanguage } from "../lib/ui-i18n";
 import {
   dismiss,
   getVoiceLanguage,
@@ -28,6 +29,7 @@ export function ReminderCenter() {
   const [active, setActive] = useState<Active | null>(null);
   const activeRef = useRef<Active | null>(null);
   const doses = useDoses();
+  const { t } = useUiLanguage();
 
   activeRef.current = active;
 
@@ -39,7 +41,9 @@ export function ReminderCenter() {
 
     if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
       try {
-        const notice = new Notification(`Masa ubat ${slotMeta[payload.slot].ms.toLowerCase()} · ${formatClock(payload.scheduledTime)}`, {
+        const notice = new Notification(
+          `${t.reminderDialog.notificationTitle.replace("{slot}", t.slots[payload.slot])} · ${formatClock(payload.scheduledTime, t.locale)}`,
+          {
           body: payload.medicines.map((m) => `${m.medicineName} — ${m.dosageAmount}`).join("\n"),
           tag: `suaraubat-${payload.slot}`,
           requireInteraction: true,
@@ -49,7 +53,7 @@ export function ReminderCenter() {
         // Some mobile browsers only allow notifications from a service worker.
       }
     }
-  }, []);
+  }, [t.locale]);
 
   const refreshDoses = doses.refresh;
   const open = useCallback((payload: DueReminderPayload, test: boolean) => {
@@ -130,7 +134,6 @@ export function ReminderCenter() {
   }, [allTaken, close]);
 
   const payload = active?.payload;
-  const meta = payload ? slotMeta[payload.slot] : null;
 
   return (
     <dialog
@@ -140,25 +143,25 @@ export function ReminderCenter() {
       aria-describedby="reminder-desc"
       onCancel={(event) => { event.preventDefault(); close("dismiss"); }}
     >
-      {payload && meta && (
+      {payload && (
         <div className="reminder-inner">
           <span className="reminder-bell" aria-hidden="true"><Icon name="bell" /></span>
           <div className="reminder-head">
-            <p className="eyebrow">
-              {active?.test ? "Ujian · Test" : "Peringatan · Reminder"} · {formatClock(payload.scheduledTime)}
+            <p className="eyebrow" lang={t.locale}>
+              {active?.test ? t.reminderDialog.testEyebrow : t.reminderDialog.eyebrow} · {formatClock(payload.scheduledTime, t.locale)}
             </p>
-            <h2 id="reminder-title" className="display" lang="ms">
-              Masa ubat <em>{meta.ms.toLowerCase()}</em>
+            <h2 id="reminder-title" className="display" lang={t.locale}>
+              {t.reminderDialog.titlePrefix} <em>{t.slots[payload.slot]}</em>
             </h2>
-            <p id="reminder-desc" className="muted">
-              {payload.medicines.length} ubat perlu diambil · {meta.en} medicine time
+            <p id="reminder-desc" className="muted" lang={t.locale}>
+              {t.reminderDialog.countLine.replace("{count}", String(payload.medicines.length))}
             </p>
           </div>
 
           {allTaken && (
-            <p className="all-done" role="status">
+            <p className="all-done" role="status" lang={t.locale}>
               <Icon name="check" />
-              <strong lang="ms">Bagus! Semua sudah diambil.</strong>
+              <strong>{t.reminderDialog.allDone}</strong>
             </p>
           )}
 
@@ -186,13 +189,13 @@ export function ReminderCenter() {
               className="btn btn-secondary"
               onClick={() => speakInstruction(payload.reminderScripts[getVoiceLanguage()], getVoiceLanguage())}
             >
-              <Icon name="speaker" /> Dengar lagi
+              <Icon name="speaker" /> {t.reminderDialog.listenAgain}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => close("snooze")}>
-              <Icon name="clock" /> {SNOOZE_MINUTES} minit lagi
+              <Icon name="clock" /> {t.reminderDialog.snooze.replace("{minutes}", String(SNOOZE_MINUTES))}
             </button>
             <button type="button" className="btn btn-ghost btn-block" onClick={() => close("dismiss")}>
-              Tutup · Close
+              {t.reminderDialog.close}
             </button>
           </div>
         </div>

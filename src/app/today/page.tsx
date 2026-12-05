@@ -9,7 +9,7 @@ import type { AlarmSettings } from "../../lib/alarm-types";
 import { api, ApiError, type ScheduleResponse } from "../../lib/client-api";
 import { emit, formatClock, formatLongDate, SCHEDULE_CHANGED_EVENT, slotMeta, slotOrder } from "../../lib/dose-format";
 import { prepareReferencePhoto } from "../../lib/scan-image";
-import type { ScheduledMedicine } from "../../lib/schedule-types";
+import type { ScheduleSlot, ScheduledMedicine } from "../../lib/schedule-types";
 import { useDoses } from "../../lib/use-doses";
 import { useUiLanguage } from "../../lib/ui-i18n";
 
@@ -21,6 +21,7 @@ export default function TodayPage() {
   const [sheet, setSheet] = useState<{ open: boolean; medicine: ScheduledMedicine | null }>({ open: false, medicine: null });
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [today, setToday] = useState("");
+  const [collapsed, setCollapsed] = useState<Partial<Record<ScheduleSlot, boolean>>>({});
   const doses = useDoses();
 
   const load = useCallback(async () => {
@@ -82,12 +83,12 @@ export default function TodayPage() {
   }
 
   useEffect(() => {
-    setToday(formatLongDate());
+    setToday(formatLongDate(new Date(), t.locale));
     void load();
     const onChange = () => { void load(); void refreshDoses(); };
     window.addEventListener(SCHEDULE_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(SCHEDULE_CHANGED_EVENT, onChange);
-  }, [load, refreshDoses]);
+  }, [load, refreshDoses, t.locale]);
 
   const counts = doses.summary?.summary;
   const total = counts?.totalScheduledDoses ?? 0;
@@ -179,10 +180,17 @@ export default function TodayPage() {
         const meta = slotMeta[slot];
         const alarm = slot === "as_needed" ? null : alarms?.slots[slot];
         if (slot === "as_needed" && group.medicineCount === 0) return null;
+        const isCollapsed = Boolean(collapsed[slot]);
 
         return (
           <section key={slot} className="slot" aria-labelledby={`slot-${slot}`}>
-            <div className="slot-head">
+            <button
+              type="button"
+              className="slot-head"
+              aria-expanded={!isCollapsed}
+              aria-controls={`slot-panel-${slot}`}
+              onClick={() => setCollapsed((prev) => ({ ...prev, [slot]: !isCollapsed }))}
+            >
               <span className="slot-icon"><Icon name={meta.icon} /></span>
               <div className="slot-title">
                 <h2 id={`slot-${slot}`}>{t.slots[slot]}</h2>
@@ -190,26 +198,32 @@ export default function TodayPage() {
               </div>
               {alarm && (
                 <p className="slot-time">
-                  <strong>{formatClock(alarm.time)}</strong>
+                  <strong>{formatClock(alarm.time, t.locale)}</strong>
                   {alarm.enabled ? t.today.alarmOn : t.today.alarmOff}
                 </p>
               )}
-            </div>
+              <span className="slot-toggle" aria-hidden="true">
+                {isCollapsed ? t.today.showMeds : t.today.hideMeds}
+                <Icon name="chevron" style={{ transform: isCollapsed ? "none" : "rotate(90deg)" }} />
+              </span>
+            </button>
 
-            {group.medicineCount === 0 ? (
+            {isCollapsed ? null : group.medicineCount === 0 ? (
               <p className="slot-empty">{t.today.noMedsInSlot}</p>
             ) : (
-              group.medicines.map((medicine) => (
-                <MedicineCard
-                  key={medicine.id}
-                  medicine={medicine}
-                  takenAt={doses.takenAt(medicine.id, slot)}
-                  busy={doses.isBusy(medicine.id, slot)}
-                  onTake={() => void doses.take(medicine.id, slot)}
-                  onUndo={() => void doses.undo(medicine.id, slot)}
-                  onEdit={() => setSheet({ open: true, medicine })}
-                />
-              ))
+              <div className="slot-medicines" id={`slot-panel-${slot}`}>
+                {group.medicines.map((medicine) => (
+                  <MedicineCard
+                    key={medicine.id}
+                    medicine={medicine}
+                    takenAt={doses.takenAt(medicine.id, slot)}
+                    busy={doses.isBusy(medicine.id, slot)}
+                    onTake={() => void doses.take(medicine.id, slot)}
+                    onUndo={() => void doses.undo(medicine.id, slot)}
+                    onEdit={() => setSheet({ open: true, medicine })}
+                  />
+                ))}
+              </div>
             )}
           </section>
         );

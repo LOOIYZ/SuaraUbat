@@ -95,7 +95,7 @@ export function MedicineCard({ medicine, takenAt, busy, onTake, onUndo, onEdit, 
           <span className="check"><Icon name="check" /></span>
           <p>
             <strong>{t.today.takenDone}</strong>
-            <span>{t.today.takenAt} {formatTakenAt(takenAt!)}</span>
+            <span>{t.today.takenAt} {formatTakenAt(takenAt!, t.locale)}</span>
           </p>
           <button type="button" className="link-button" onClick={onUndo} disabled={busy}>
             <Icon name="undo" />
