@@ -442,6 +442,60 @@ async function testDosePruningOnMarkDefaultDate() {
   assert.equal(summary.summary.takenCount, 1);
 }
 
+async function testPhotoReferencePersistence() {
+  const { LocalStore } = localStoreModule;
+  const storage = new Map();
+  const fakeStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: (key) => storage.delete(key),
+  };
+
+  const photoA = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc=";
+  const photoB = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+  const store = new LocalStore({ storage: fakeStorage });
+
+  // Invalid photoDataUrl is rejected on create.
+  const bad = await store.addMedicine({
+    medicineName: "Paracetamol 500mg",
+    dosageAmount: "1 biji",
+    timingSlots: ["morning"],
+    mealRelation: "after_meal",
+    photoDataUrl: "https://example.com/pill.jpg",
+  });
+  assert.equal(bad.status, 400, "non-data-URL photoDataUrl must be rejected");
+
+  // Valid photoDataUrl persists across reload and flows into due reminders.
+  const created = await store.addMedicine({
+    medicineName: "Meloxicam 7.5 mg",
+    dosageAmount: "1 biji",
+    timingSlots: ["morning"],
+    mealRelation: "after_meal",
+    photoDataUrl: photoA,
+  });
+  assert.equal(created.medicine.photoDataUrl, photoA);
+
+  const reloaded = new LocalStore({ storage: fakeStorage });
+  const listed = await reloaded.listMedicines();
+  assert.equal(listed.medicines.length, 1);
+  assert.equal(listed.medicines[0].photoDataUrl, photoA);
+
+  const due = await reloaded.getDueReminders({ simulateSlot: "morning" });
+  assert.equal(due.dueReminders.length, 1);
+  assert.equal(due.dueReminders[0].medicines[0].photoDataUrl, photoA);
+
+  // Replace photoDataUrl, then clear it with null.
+  const replaced = await reloaded.updateMedicine(created.medicine.id, { photoDataUrl: photoB });
+  assert.equal(replaced.medicine.photoDataUrl, photoB);
+
+  const cleared = await reloaded.updateMedicine(created.medicine.id, { photoDataUrl: null });
+  assert.equal(cleared.medicine.photoDataUrl, undefined);
+
+  const dueAfterClear = await reloaded.getDueReminders({ simulateSlot: "morning" });
+  assert.equal(dueAfterClear.dueReminders[0].medicines[0].photoDataUrl, undefined);
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -467,6 +521,7 @@ async function main() {
     ["SecurityError storage falls back to memory", testThrowingStorageFallsBackToMemory],
     ["stale dose logs pruned on write", testStaleDosePruning],
     ["default dose date uses MYT at the UTC-midnight boundary", testDosePruningOnMarkDefaultDate],
+    ["visual pill photoDataUrl: save, validate, remind, update, clear", testPhotoReferencePersistence],
   ];
 
   let failures = 0;

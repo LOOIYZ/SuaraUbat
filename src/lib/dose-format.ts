@@ -120,3 +120,111 @@ export function toBulletPoints(text: string, options?: { splitClauses?: boolean 
 
   return points;
 }
+
+type DosageUnitKey = "tablet" | "capsule" | "teaspoon" | "tablespoon" | "spoon" | "sachet" | "ml" | "drop";
+
+const dosageUnitLabels: Record<DosageUnitKey, Record<TtsLanguage, { singular: string; plural: string }>> = {
+  tablet: {
+    ms: { singular: "biji", plural: "biji" },
+    zh: { singular: "粒", plural: "粒" },
+    yue: { singular: "粒", plural: "粒" },
+    ta: { singular: "மாத்திரை", plural: "மாத்திரைகள்" },
+  },
+  capsule: {
+    ms: { singular: "kapsul", plural: "kapsul" },
+    zh: { singular: "颗胶囊", plural: "颗胶囊" },
+    yue: { singular: "粒膠囊", plural: "粒膠囊" },
+    ta: { singular: "காப்ஸ்யூல்", plural: "காப்ஸ்யூல்கள்" },
+  },
+  teaspoon: {
+    ms: { singular: "sudu teh", plural: "sudu teh" },
+    zh: { singular: "茶匙", plural: "茶匙" },
+    yue: { singular: "茶匙", plural: "茶匙" },
+    ta: { singular: "தேக்கரண்டி", plural: "தேக்கரண்டி" },
+  },
+  tablespoon: {
+    ms: { singular: "sudu besar", plural: "sudu besar" },
+    zh: { singular: "汤匙", plural: "汤匙" },
+    yue: { singular: "湯匙", plural: "湯匙" },
+    ta: { singular: "மேசைக்கரண்டி", plural: "மேசைக்கரண்டி" },
+  },
+  spoon: {
+    ms: { singular: "sudu", plural: "sudu" },
+    zh: { singular: "匙", plural: "匙" },
+    yue: { singular: "匙", plural: "匙" },
+    ta: { singular: "கரண்டி", plural: "கரண்டி" },
+  },
+  sachet: {
+    ms: { singular: "peket", plural: "peket" },
+    zh: { singular: "包", plural: "包" },
+    yue: { singular: "包", plural: "包" },
+    ta: { singular: "பாக்கெட்", plural: "பாக்கெட்டுகள்" },
+  },
+  ml: {
+    ms: { singular: "ml", plural: "ml" },
+    zh: { singular: "毫升", plural: "毫升" },
+    yue: { singular: "毫升", plural: "毫升" },
+    ta: { singular: "மில்லி", plural: "மில்லி" },
+  },
+  drop: {
+    ms: { singular: "titik", plural: "titik" },
+    zh: { singular: "滴", plural: "滴" },
+    yue: { singular: "滴", plural: "滴" },
+    ta: { singular: "சொட்டு", plural: "சொட்டுகள்" },
+  },
+};
+
+const dosageUnitMatchers: Array<[DosageUnitKey, RegExp]> = [
+  ["teaspoon", /(?:sudu\s+teh|teaspoons?|tsp|茶匙|தேக்கரண்டி)/i],
+  ["tablespoon", /(?:sudu\s+besar|tablespoons?|tbsp|汤匙|湯匙|மேசைக்கரண்டி)/i],
+  ["capsule", /(?:kapsul|capsules?|caps?\b|胶囊|膠囊|காப்ஸ்யூல்)/i],
+  ["sachet", /(?:sachets?|peket|包|பாக்கெட்)/i],
+  ["ml", /(?:\bml\b|mililiter|毫升|மில்லி)/i],
+  ["drop", /(?:titik|titis|drops?|滴|சொட்டு)/i],
+  ["spoon", /(?:sudu|spoons?|匙|கரண்டி)/i],
+  ["tablet", /(?:biji|tablets?|tabs?\b|粒|片|颗|顆|மாத்திரை)/i],
+];
+
+const wordQuantityMap: Record<string, string> = {
+  satu: "1",
+  one: "1",
+  dua: "2",
+  two: "2",
+  tiga: "3",
+  three: "3",
+  empat: "4",
+  four: "4",
+  lima: "5",
+  five: "5",
+  separuh: "1/2",
+  setengah: "1/2",
+  half: "1/2",
+  suku: "1/4",
+  quarter: "1/4",
+};
+
+/**
+ * Translates a dosage amount like "1 Tablet 粒" or "2 biji" into the active
+ * UI language ("1 மாத்திரை" in Tamil, "1 粒" in Chinese/Cantonese, "1 biji" in BM).
+ */
+export function formatDosageForLanguage(dosage: string, language: TtsLanguage): string {
+  const trimmed = dosage.trim();
+  if (!trimmed) return "";
+
+  const qtyMatch = /^(\d+(?:[./]\d+)?|½|¼|¾|satu|dua|tiga|empat|lima|separuh|setengah|suku|one|two|three|four|five|half|quarter)\b/i.exec(
+    trimmed,
+  );
+  const rawQty = qtyMatch?.[1] ?? "";
+  const qty = wordQuantityMap[rawQty.toLowerCase()] ?? rawQty;
+
+  const matchedUnit = dosageUnitMatchers.find(([, pattern]) => pattern.test(trimmed))?.[0];
+  if (!matchedUnit) return trimmed;
+
+  const numericQty = qty.includes("/")
+    ? Number(qty.split("/")[0]) / Number(qty.split("/")[1])
+    : Number.parseFloat(qty);
+  const isPlural = !Number.isNaN(numericQty) && numericQty > 1;
+  const label = dosageUnitLabels[matchedUnit][language][isPlural ? "plural" : "singular"];
+
+  return qty ? `${qty} ${label}` : label;
+}

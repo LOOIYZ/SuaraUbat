@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../../components/icons";
 import { ALARM_SLOTS, type AlarmSettings, type AlarmSlot } from "../../lib/alarm-types";
@@ -8,6 +9,7 @@ import { api, ApiError } from "../../lib/client-api";
 import { formatClock, slotMeta, voiceLanguages } from "../../lib/dose-format";
 import { getVoiceLanguage, setVoiceLanguage, showReminder } from "../../lib/reminder-prefs";
 import { speakInstruction, type TtsLanguage } from "../../lib/tts";
+import { useUiLanguage } from "../../lib/ui-i18n";
 
 type PermState = NotificationPermission | "unsupported";
 
@@ -24,6 +26,7 @@ const sampleVoice: Record<TtsLanguage, string> = {
 };
 
 export default function RemindersPage() {
+  const { t } = useUiLanguage();
   const [alarms, setAlarms] = useState<AlarmSettings | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -149,35 +152,42 @@ export default function RemindersPage() {
   const alertsActive = audioReady && (permission === "granted" || permission === "unsupported");
 
   return (
-    <main className="page" aria-labelledby="reminders-heading">
+    <main className="page" aria-labelledby="reminders-heading" lang={t.locale}>
+      <div>
+        <Link href="/today" className="btn btn-secondary back-pill">
+          <Icon name="chevron" style={{ transform: "rotate(180deg)" }} />
+          <span>{t.reminders.back}</span>
+        </Link>
+      </div>
+
       <header className="page-head">
-        <p className="eyebrow">Penggera &amp; Suara · Alarms</p>
-        <h1 id="reminders-heading" className="display">Masa <em>peringatan</em></h1>
-        <p>Tetapkan waktu bunyi dan suara untuk ubat pagi, tengah hari dan malam.</p>
+        <p className="eyebrow">{t.reminders.eyebrow}</p>
+        <h1 id="reminders-heading" className="display">{t.reminders.titlePrefix} <em>{t.reminders.titleAccent}</em></h1>
+        <p>{t.reminders.subtitle}</p>
       </header>
 
-      <section className="card permission-card" aria-label="Status peringatan · Alert status">
+      <section className="card permission-card" aria-label={t.reminders.soundTitle}>
         <div className="permission-row">
           <span className="slot-icon"><Icon name="bell" /></span>
           <div>
-            <strong lang="ms">Bunyi &amp; notifikasi</strong>
+            <strong>{t.reminders.soundTitle}</strong>
             <p>
               {alertsActive
-                ? "Peringatan aktif selagi tab SuaraUbat dibuka. · Active while this tab is open."
+                ? t.reminders.soundActive
                 : permission === "denied"
-                  ? "Notifikasi disekat dalam tetapan pelayar. Bunyi masih boleh diaktifkan di bawah. · Notifications are blocked in browser settings."
-                  : "Tekan sekali untuk membenarkan bunyi loceng dan notifikasi. · Tap once to enable chime and alerts."}
+                  ? t.reminders.soundBlocked
+                  : t.reminders.soundPrompt}
             </p>
           </div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
           <span className={`status-dot ${audioReady ? "status-on" : "status-off"}`}>
-            {audioReady ? "Bunyi sedia · Sound ready" : "Bunyi belum diaktifkan · Sound locked"}
+            {audioReady ? t.reminders.statusReady : t.reminders.statusLocked}
           </span>
           <button type="button" className={`btn ${alertsActive ? "btn-secondary" : "btn-primary"}`} onClick={() => void enableAlerts()}>
             <Icon name="bell" />
-            <span lang="ms">{alertsActive ? "Uji loceng · Test chime" : "Hidupkan Peringatan"}</span>
+            <span>{alertsActive ? t.reminders.testChimeBtn : t.reminders.enableBtn}</span>
           </button>
         </div>
       </section>
@@ -198,8 +208,8 @@ export default function RemindersPage() {
       {alarms && (
         <section className="section" aria-labelledby="alarm-times-heading">
           <div className="section-head">
-            <h2 id="alarm-times-heading" lang="ms">Waktu penggera</h2>
-            <p>Zon masa Malaysia (MYT) · Tap a time to change</p>
+            <h2 id="alarm-times-heading">{t.reminders.alarmTimesTitle}</h2>
+            <p>{t.reminders.alarmTimesSub}</p>
           </div>
 
           <div className="card alarm-list">
@@ -213,12 +223,12 @@ export default function RemindersPage() {
                   <span className="slot-icon"><Icon name={meta.icon} /></span>
 
                   <div className="alarm-label">
-                    <strong lang="ms">{meta.ms}</strong>
-                    <span>{meta.en} · {formatClock(config.time)}</span>
+                    <strong>{t.slots[slot]}</strong>
+                    <span>{formatClock(config.time)}</span>
                     <input
                       type="time"
                       className="alarm-time-input"
-                      aria-label={`Masa penggera ${meta.ms} · ${meta.en} alarm time`}
+                      aria-label={t.slots[slot]}
                       value={config.time}
                       disabled={isBusy}
                       onChange={(event) => {
@@ -233,7 +243,7 @@ export default function RemindersPage() {
                     role="switch"
                     className="switch"
                     aria-checked={config.enabled}
-                    aria-label={`Penggera ${meta.ms} · ${meta.en} alarm`}
+                    aria-label={t.slots[slot]}
                     disabled={isBusy}
                     onClick={() => void updateSlot(slot, { enabled: !config.enabled })}
                   />
@@ -245,8 +255,8 @@ export default function RemindersPage() {
                     onClick={() => void testReminder(slot)}
                   >
                     <Icon name="speaker" />
-                    <span lang="ms">
-                      {testingSlot === slot ? "Membuka ujian…" : `Uji peringatan ${meta.ms.toLowerCase()} · Test`}
+                    <span>
+                      {testingSlot === slot ? t.reminders.openingTest : t.reminders.testReminder}
                     </span>
                   </button>
                 </div>
@@ -258,12 +268,12 @@ export default function RemindersPage() {
 
       <section className="section" aria-labelledby="voice-heading">
         <div className="section-head">
-          <h2 id="voice-heading" lang="ms">Bahasa suara automatik</h2>
-          <p>Auto-voice language when an alarm rings</p>
+          <h2 id="voice-heading">{t.reminders.voiceTitle}</h2>
+          <p>{t.reminders.voiceSub}</p>
         </div>
 
         <fieldset>
-          <legend className="sr-only">Bahasa suara · Voice language</legend>
+          <legend className="sr-only">{t.reminders.voiceTitle}</legend>
           <div className="lang-grid">
             {voiceLanguages.map(({ key, label, locale }) => (
               <label key={key} className="toggle-chip" lang={locale}>
@@ -283,7 +293,7 @@ export default function RemindersPage() {
 
         <button type="button" className="btn btn-secondary btn-block" onClick={previewVoice}>
           <Icon name="speaker" />
-          <span lang="ms">Dengar contoh suara · Preview voice</span>
+          <span>{t.reminders.previewVoice}</span>
         </button>
       </section>
 

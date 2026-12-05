@@ -88,6 +88,9 @@ function canUseServerAudio(): boolean {
   );
 }
 
+const SILENT_WAV =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
 function playServerAudio(text: string, language: TtsLanguage, onError?: () => void): boolean {
   if (!canUseServerAudio()) {
     return false;
@@ -97,6 +100,23 @@ function playServerAudio(text: string, language: TtsLanguage, onError?: () => vo
   const requestId = audioRequestId;
   const controller = new AbortController();
   activeAbort = controller;
+
+  // Create and prime the Audio element synchronously inside the tap gesture so
+  // iOS Safari and strict Android Chrome preserve autoplay permission after the
+  // async /api/tts fetch resolves.
+  const audio = new window.Audio();
+  activeAudio = audio;
+  audio.preload = "auto";
+  audio.muted = true;
+  audio.src = SILENT_WAV;
+  try {
+    const prime = audio.play();
+    if (prime && typeof prime.catch === "function") {
+      void prime.catch(() => {});
+    }
+  } catch {
+    // Ignore synchronous play rejection when triggered outside a gesture (e.g. auto-alarm).
+  }
 
   void fetch("/api/tts", {
     method: "POST",
@@ -109,12 +129,13 @@ function playServerAudio(text: string, language: TtsLanguage, onError?: () => vo
       return response.blob();
     })
     .then((blob) => {
-      if (requestId !== audioRequestId) return;
+      if (requestId !== audioRequestId || activeAudio !== audio) return;
       const objectUrl = URL.createObjectURL(blob);
-      const audio = new window.Audio(objectUrl);
-      audio.playbackRate = 0.92;
       activeAudioUrl = objectUrl;
-      activeAudio = audio;
+      audio.pause();
+      audio.muted = false;
+      audio.src = objectUrl;
+      audio.playbackRate = 0.92;
       const cleanup = () => {
         if (activeAudio === audio) stopServerAudio();
       };

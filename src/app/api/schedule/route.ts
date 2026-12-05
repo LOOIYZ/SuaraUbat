@@ -2,6 +2,7 @@ import { isObject } from "../../../lib/scan-result";
 import {
   containsIcNumber,
   isMealRelation,
+  isValidPhotoDataUrl,
   type MealRelation,
   type ScheduledMedicine,
 } from "../../../lib/schedule-types";
@@ -41,7 +42,7 @@ export async function POST(request: Request): Promise<Response> {
     return errorJson("Request body must be a JSON object.", 400);
   }
 
-  const { medicineName, dosageAmount, timingSlots, mealRelation } = body;
+  const { medicineName, dosageAmount, timingSlots, mealRelation, photoDataUrl } = body;
 
   if (typeof medicineName !== "string" || medicineName.trim().length === 0) {
     return errorJson("medicineName must be a non-empty string.", 400);
@@ -60,6 +61,9 @@ export async function POST(request: Request): Promise<Response> {
       "mealRelation must be one of: before_meal, after_meal, anytime.",
       400,
     );
+  }
+  if (photoDataUrl !== undefined && !isValidPhotoDataUrl(photoDataUrl)) {
+    return errorJson("photoDataUrl must be a valid base64 JPEG, PNG, or WebP image.", 400);
   }
 
   const name = medicineName.trim().slice(0, MAX_MEDICINE_NAME_LENGTH);
@@ -80,6 +84,7 @@ export async function POST(request: Request): Promise<Response> {
     dosageAmount: dosage,
     slots,
     mealRelation: relation,
+    ...(photoDataUrl ? { photoDataUrl } : {}),
     createdAt: now,
     updatedAt: now,
   };

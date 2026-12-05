@@ -3,6 +3,7 @@ import {
   containsIcNumber,
   isMealRelation,
   isScheduledMedicine,
+  isValidPhotoDataUrl,
   type ScheduledMedicine,
 } from "../../../../lib/schedule-types";
 import { normalizeTimingSlots } from "../../../../lib/schedule-service";
@@ -42,12 +43,12 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Re
     return errorJson("Medicine not found.", 404);
   }
 
-  const { dosageAmount, timingSlots, mealRelation, slots } = body;
+  const { dosageAmount, timingSlots, mealRelation, slots, photoDataUrl } = body;
   const keys = Object.keys(body);
-  const allowedKeys = new Set(["dosageAmount", "slots", "timingSlots", "mealRelation"]);
+  const allowedKeys = new Set(["dosageAmount", "slots", "timingSlots", "mealRelation", "photoDataUrl"]);
   if (keys.some((key) => !allowedKeys.has(key))) {
     return errorJson(
-      "Only dosageAmount, slots, and mealRelation can be updated.",
+      "Only dosageAmount, slots, mealRelation, and photoDataUrl can be updated.",
       400,
     );
   }
@@ -80,15 +81,29 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Re
     nextMealRelation = mealRelation;
   }
 
+  let nextPhotoDataUrl = existing.photoDataUrl;
+  if (photoDataUrl !== undefined) {
+    if (photoDataUrl === null) {
+      nextPhotoDataUrl = undefined;
+    } else if (!isValidPhotoDataUrl(photoDataUrl)) {
+      return errorJson("photoDataUrl must be a valid base64 JPEG, PNG, or WebP image.", 400);
+    } else {
+      nextPhotoDataUrl = photoDataUrl;
+    }
+  }
+
   if (containsIcNumber(nextDosage)) {
     return errorJson("Medicine fields must not contain IC numbers or personal data.", 400);
   }
 
   const updated: ScheduledMedicine = {
-    ...existing,
+    id: existing.id,
+    medicineName: existing.medicineName,
     dosageAmount: nextDosage,
     slots: nextSlots,
     mealRelation: nextMealRelation,
+    ...(nextPhotoDataUrl ? { photoDataUrl: nextPhotoDataUrl } : {}),
+    createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
   };
 

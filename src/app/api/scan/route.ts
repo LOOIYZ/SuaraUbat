@@ -12,6 +12,7 @@ import {
 } from "../../../lib/scan-result";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const PASS1_EXTRACTION_PROMPT = `You are a grounded Malaysian clinic medicine-label OCR and extraction specialist.
 Carefully read the medicine bag or pharmacy label photo and extract ONLY what is visibly written or marked.

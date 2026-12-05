@@ -6,8 +6,14 @@ import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } fro
 import { HighlightedText } from "../components/highlighted-text";
 import { Icon } from "../components/icons";
 import { api, ApiError } from "../lib/client-api";
-import { emit, SCHEDULE_CHANGED_EVENT, toBulletPoints, voiceLanguages } from "../lib/dose-format";
-import { prepareScanImage } from "../lib/scan-image";
+import {
+  emit,
+  formatDosageForLanguage,
+  SCHEDULE_CHANGED_EVENT,
+  toBulletPoints,
+  voiceLanguages,
+} from "../lib/dose-format";
+import { prepareReferencePhoto, prepareScanImage } from "../lib/scan-image";
 import {
   isObject,
   isScanResult,
@@ -16,6 +22,7 @@ import {
   type VerificationStatus,
 } from "../lib/scan-result";
 import { speakInstruction, stopSpeaking, type TtsLanguage } from "../lib/tts";
+import { useUiLanguage } from "../lib/ui-i18n";
 
 const mealLabels = {
   after_meal: { ms: "Selepas makan", zh: "饭后", yue: "食飯後", ta: "உணவுக்குப் பின்" },
@@ -202,7 +209,9 @@ async function readScanStreamOrJson(
 }
 
 export default function Home() {
+  const { lang: uiLang, t } = useUiLanguage();
   const photoInput = useRef<HTMLInputElement>(null);
+  const lightboxRef = useRef<HTMLDialogElement>(null);
   const scanInProgress = useRef(false);
   const focusResult = useRef(false);
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -218,6 +227,9 @@ export default function Home() {
   const [scheduling, setScheduling] = useState(false);
   const [scheduled, setScheduled] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
+  const [scannedPhotoDataUrl, setScannedPhotoDataUrl] = useState<string | null>(null);
+  const [scannedPreviewUrl, setScannedPreviewUrl] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ src: string; title: string; isSample: boolean } | null>(null);
 
   useEffect(() => {
     try {
@@ -239,6 +251,19 @@ export default function Home() {
       // The scanner remains available when local storage is blocked or unreadable.
     }
   }, []);
+
+  useEffect(() => {
+    const node = lightboxRef.current;
+    if (!node) return;
+    if (lightboxPhoto && !node.open) node.showModal();
+    if (!lightboxPhoto && node.open) node.close();
+  }, [lightboxPhoto]);
+
+  useEffect(() => {
+    if (uiLang === "ms" || uiLang === "zh" || uiLang === "ta") {
+      setSelectedLanguage(uiLang);
+    }
+  }, [uiLang]);
 
   useEffect(() => {
     if (result && focusResult.current) {
@@ -278,10 +303,8 @@ export default function Home() {
     !scheduling,
   );
 
-  async function scanPhoto(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file || scanInProgress.current) return;
+  async function scanFile(file: File, previewSrc?: string) {
+    if (scanInProgress.current) return;
 
     scanInProgress.current = true;
     stopSpeaking();
@@ -291,6 +314,8 @@ export default function Home() {
     setFeedback("");
     setScheduleError("");
     setScheduled(false);
+    setScannedPhotoDataUrl(null);
+    setScannedPreviewUrl(previewSrc ?? null);
     setEditingReview(false);
     setResult(null);
     setDrafts({});
@@ -304,9 +329,14 @@ export default function Home() {
     }, 2000);
 
     try {
-      const image = await prepareScanImage(file).catch(() => {
-        throw new Error("This photo could not be opened. Take another photo or choose a JPEG or PNG.");
-      });
+      const [image, refThumb] = await Promise.all([
+        prepareScanImage(file).catch(() => {
+          throw new Error("This photo could not be opened. Take another photo or choose a JPEG or PNG.");
+        }),
+        prepareReferencePhoto(file).catch(() => null),
+      ]);
+      setScannedPhotoDataUrl(refThumb);
+      if (!previewSrc && refThumb) setScannedPreviewUrl(refThumb);
       const response = await fetch("/api/scan", {
         method: "POST",
         headers: {
@@ -333,6 +363,27 @@ export default function Home() {
       window.clearTimeout(fallbackStageTimer);
       scanInProgress.current = false;
       setBusy(false);
+    }
+  }
+
+  function scanPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    void scanFile(file);
+  }
+
+  async function scanSampleBag() {
+    if (scanInProgress.current) return;
+    setError("");
+    try {
+      const response = await fetch("/sample-clinic-bag.jpg");
+      if (!response.ok) throw new Error("Sample photo unavailable.");
+      const blob = await response.blob();
+      const file = new File([blob], "sample-clinic-bag.jpg", { type: "image/jpeg" });
+      await scanFile(file, "/sample-clinic-bag.jpg");
+    } catch {
+      setError("Contoh beg ubat tidak dapat dimuatkan. · Could not load the sample clinic bag.");
     }
   }
 
@@ -425,6 +476,7 @@ export default function Home() {
         dosageAmount: result.dosageAmount.trim(),
         timingSlots: result.timingSlots.length > 0 ? result.timingSlots : ["as_needed"],
         mealRelation: result.mealRelation,
+        ...(scannedPhotoDataUrl ? { photoDataUrl: scannedPhotoDataUrl } : {}),
       });
       emit(SCHEDULE_CHANGED_EVENT);
       setScheduled(true);
@@ -445,13 +497,13 @@ export default function Home() {
       : "Reading medicine label...";
 
   return (
-    <main className="page" aria-labelledby="scan-heading">
+    <main className="page" aria-labelledby="scan-heading" lang={t.locale}>
       <section className="page-head hero">
-        <p className="eyebrow">Imbas Label · Label Reader</p>
+        <p className="eyebrow">{t.scan.eyebrow}</p>
         <h1 id="scan-heading" className="display">
-          Read your<br /><em>medicine label.</em>
+          {t.scan.titleLine1}<br /><em>{t.scan.titleAccent}</em>
         </h1>
-        <p>Take a photo of your medicine bag to read, hear, or schedule the instructions.</p>
+        <p>{t.scan.subtitle}</p>
       </section>
 
       <div className="photo-guide">
@@ -465,7 +517,7 @@ export default function Home() {
         />
         <div className="photo-guide-copy">
           <span className="slot-icon"><Icon name="frame" /></span>
-          <p>Keep the whole<br />label in view.</p>
+          <p>{t.scan.guideLine1}<br />{t.scan.guideLine2}</p>
         </div>
       </div>
 
@@ -473,7 +525,6 @@ export default function Home() {
         ref={photoInput}
         type="file"
         accept="image/*"
-        capture="environment"
         hidden
         disabled={busy}
         onChange={scanPhoto}
@@ -483,15 +534,63 @@ export default function Home() {
         <button
           className="btn btn-primary btn-block btn-hero"
           type="button"
+          data-tour="scan-btn"
           disabled={busy}
           onClick={() => photoInput.current?.click()}
         >
           <span className="btn-badge"><Icon name={busy && scanStage === "verifying" ? "shield" : "camera"} /></span>
           <span className="btn-stack">
-            <strong lang="ms">{busy ? busyMalayLabel : "Imbas Ubat"}</strong>
-            <span>{busy ? busyEnglishLabel : "Scan Medicine"}</span>
+            <strong>{busy ? (scanStage === "verifying" ? t.scan.verifyingLabel : t.scan.readingLabel) : t.scan.scanBtn}</strong>
+            <span>{busy ? busyEnglishLabel : t.scan.scanBtnSub}</span>
           </span>
         </button>
+
+        {!busy && (
+          <div className="card sample-demo-card" data-tour="sample-card">
+            <button
+              type="button"
+              className="med-thumb"
+              onClick={() =>
+                setLightboxPhoto({
+                  src: "/sample-clinic-bag.jpg",
+                  title: t.scan.sampleBagTitle,
+                  isSample: true,
+                })
+              }
+              aria-label={t.scan.viewPhoto}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/sample-clinic-bag.jpg" alt={t.scan.sampleBagTitle} />
+            </button>
+            <div className="sample-demo-copy">
+              <strong>{t.scan.sampleTitle}</strong>
+              <span>{t.scan.sampleSub}</span>
+              <div className="sample-demo-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void scanSampleBag()}
+                >
+                  <Icon name="scan" />
+                  <span>{t.scan.tryScan}</span>
+                </button>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() =>
+                    setLightboxPhoto({
+                      src: "/sample-clinic-bag.jpg",
+                      title: t.scan.sampleBagTitle,
+                      isSample: true,
+                    })
+                  }
+                >
+                  <span>{t.scan.viewPhoto}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {busy && (
           <div className="scan-stages" role="status" aria-live="polite">
@@ -503,8 +602,8 @@ export default function Home() {
                 {scanStage === "verifying" ? <Icon name="check" /> : "1"}
               </span>
               <div className="scan-stage-copy">
-                <strong lang="ms">Membaca label ubat...</strong>
-                <span>Reading handwritten medicine name, dosage &amp; checkboxes</span>
+                <strong>{t.scan.stage1Title}</strong>
+                <span>{t.scan.stage1Sub}</span>
               </div>
             </div>
             <div
@@ -513,8 +612,8 @@ export default function Home() {
             >
               <span className="scan-stage-dot" aria-hidden="true">2</span>
               <div className="scan-stage-copy">
-                <strong lang="ms">Menyemak ketepatan &amp; keselamatan ubat...</strong>
-                <span>Auditing drug strength, indication &amp; clinical safety rules</span>
+                <strong>{t.scan.stage2Title}</strong>
+                <span>{t.scan.stage2Sub}</span>
               </div>
             </div>
           </div>
@@ -522,7 +621,7 @@ export default function Home() {
 
         <p className="tip">
           <Icon name="info" />
-          <span>Use good lighting and avoid glare.</span>
+          <span>{t.scan.tip}</span>
         </p>
       </div>
 
@@ -538,10 +637,27 @@ export default function Home() {
 
       {result && (
         <section className="card result" aria-labelledby="result-heading">
-          <div className="result-head">
+          <div className="result-head result-head-row">
             <h2 id="result-heading" className="display" tabIndex={-1} ref={resultHeading}>
               {result.medicineName || "Medicine instructions"}
             </h2>
+            {scannedPreviewUrl && (
+              <button
+                type="button"
+                className="med-thumb"
+                onClick={() =>
+                  setLightboxPhoto({
+                    src: scannedPreviewUrl,
+                    title: result.medicineName || "Foto diimbas · Scanned label",
+                    isSample: false,
+                  })
+                }
+                aria-label="Lihat gambar label diimbas · View scanned label photo"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={scannedPreviewUrl} alt="Foto label diimbas" />
+              </button>
+            )}
           </div>
 
           {requiresSafetyReview && (
@@ -657,11 +773,13 @@ export default function Home() {
 
             <dl className="facts" data-review={requiresSafetyReview}>
               <div>
-                <dt>Dosage</dt>
-                <dd className="fact-dose">{result.dosageAmount.trim() || "Unclear"}</dd>
+                <dt>{t.scan.dosageLabel}</dt>
+                <dd className="fact-dose" lang={activeLanguage.locale}>
+                  {formatDosageForLanguage(result.dosageAmount, selectedLanguage) || "Unclear"}
+                </dd>
               </div>
               <div>
-                <dt>Meal rule</dt>
+                <dt>{t.scan.mealRuleLabel}</dt>
                 <dd className="fact-meal" lang={activeLanguage.locale}>
                   {mealLabels[result.mealRelation][selectedLanguage]}
                 </dd>
@@ -758,11 +876,11 @@ export default function Home() {
             >
               <span className="btn-badge"><Icon name="speaker" /></span>
               <span className="btn-stack">
-                <strong lang="ms">{reviewPending ? "Dengar Suara (Dijeda)" : "Dengar Suara"}</strong>
+                <strong>{reviewPending ? `${t.scan.playVoice} (Paused)` : t.scan.playVoice}</strong>
                 <span>
                   {reviewPending
                     ? "Paused — confirm label above or rescan first"
-                    : "Play Voice"}
+                    : t.scan.playVoiceSub}
                 </span>
               </span>
             </button>
@@ -773,10 +891,9 @@ export default function Home() {
               <div className="notice notice-ok" role="status">
                 <Icon name="check" />
                 <div>
-                  <strong lang="ms">Disimpan ke jadual anda.</strong>
+                  <strong>{t.scan.savedToSchedule}</strong>
                   <p>
-                    Saved to your schedule.{" "}
-                    <Link href="/today">Lihat Hari Ini · View Today</Link>
+                    <Link href="/today">{t.scan.viewMyMeds}</Link>
                   </p>
                 </div>
               </div>
@@ -788,7 +905,7 @@ export default function Home() {
                 onClick={() => void addToSchedule()}
               >
                 <Icon name="calendar" />
-                <span lang="ms">{scheduling ? "Menyimpan ke jadual…" : "Simpan ke Jadual · Add to schedule"}</span>
+                <span>{scheduling ? t.scan.addingToSchedule : t.scan.addToSchedule}</span>
               </button>
             )}
 
@@ -803,6 +920,67 @@ export default function Home() {
           </div>
         </section>
       )}
+
+      <dialog
+        ref={lightboxRef}
+        className="photo-lightbox"
+        aria-labelledby="scan-lightbox-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setLightboxPhoto(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setLightboxPhoto(null);
+        }}
+      >
+        {lightboxPhoto && (
+          <div className="photo-lightbox-inner">
+            <div className="sheet-head">
+              <div>
+                <p className="eyebrow">{t.scan.labelPhoto}</p>
+                <h3 id="scan-lightbox-title" className="display" style={{ fontSize: "1.5rem" }}>
+                  {lightboxPhoto.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setLightboxPhoto(null)}
+                aria-label={t.scan.close}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="photo-lightbox-frame">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={lightboxPhoto.src} alt={lightboxPhoto.title} />
+            </div>
+            <div style={{ display: "grid", gap: "0.625rem" }}>
+              {lightboxPhoto.isSample && !busy && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  onClick={() => {
+                    setLightboxPhoto(null);
+                    void scanSampleBag();
+                  }}
+                >
+                  <Icon name="scan" />
+                  <span>{t.scan.scanThisSample}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn btn-block ${lightboxPhoto.isSample ? "btn-secondary" : "btn-primary"}`}
+                onClick={() => setLightboxPhoto(null)}
+              >
+                <Icon name="check" />
+                <span>{t.scan.close}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </main>
   );
 }

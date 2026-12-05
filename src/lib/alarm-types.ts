@@ -35,6 +35,7 @@ export interface DueMedicineItem {
   medicineName: string;
   dosageAmount: string;
   mealRelation: MealRelation;
+  photoDataUrl?: string;
 }
 
 export interface ReminderScripts {

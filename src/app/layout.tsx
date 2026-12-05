@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { AppNav } from "../components/app-nav";
+import { AppFooter, LanguageSwitcher } from "../components/language-switcher";
+import { OnboardingTutorial, TutorialButton } from "../components/onboarding-tutorial";
 import { ReminderCenter } from "../components/reminder-center";
 import { ThemeToggle, themeScript } from "../components/theme-toggle";
 import { Icon } from "../components/icons";
+import { UiLanguageProvider } from "../lib/ui-i18n";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -33,19 +36,24 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
-        <div className="app-shell">
-          <header className="app-header">
-            <span className="brand-mark"><Icon name="cross" strokeWidth={2.5} /></span>
-            <span className="wordmark">Suara<em>Ubat</em></span>
-            <ThemeToggle />
-          </header>
-          <div className="app-content">{children}</div>
-          <footer className="app-footer">
-            <p lang="ms">Untuk terjemahan &amp; peringatan sahaja. Ikut arahan doktor.</p>
-          </footer>
-          <AppNav />
-        </div>
-        <ReminderCenter />
+        <UiLanguageProvider>
+          <div className="app-shell">
+            <header className="app-header">
+              <span className="brand-mark"><Icon name="cross" strokeWidth={2.5} /></span>
+              <span className="wordmark">Suara<em>Ubat</em></span>
+              <div className="header-actions">
+                <LanguageSwitcher />
+                <TutorialButton />
+                <ThemeToggle />
+              </div>
+            </header>
+            <div className="app-content">{children}</div>
+            <AppFooter />
+            <AppNav />
+          </div>
+          <ReminderCenter />
+          <OnboardingTutorial />
+        </UiLanguageProvider>
       </body>
     </html>
   );

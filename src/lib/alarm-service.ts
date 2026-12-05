@@ -317,6 +317,7 @@ export function getDueReminders(
         medicineName: medicine.medicineName,
         dosageAmount: medicine.dosageAmount,
         mealRelation: medicine.mealRelation,
+        ...(medicine.photoDataUrl ? { photoDataUrl: medicine.photoDataUrl } : {}),
       }));
     if (takenKeys) {
       slotMedicines = slotMedicines.filter(

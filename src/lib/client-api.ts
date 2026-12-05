@@ -27,12 +27,14 @@ export type MedicineInput = {
   dosageAmount: string;
   timingSlots: string[];
   mealRelation: MealRelation;
+  photoDataUrl?: string;
 };
 
 export type MedicinePatch = {
   dosageAmount?: string;
   slots?: ScheduleSlot[];
   mealRelation?: MealRelation;
+  photoDataUrl?: string | null;
 };
 
 export const api = {

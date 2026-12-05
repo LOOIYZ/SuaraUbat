@@ -3,7 +3,7 @@ import type { ReactNode, SVGProps } from "react";
 export type IconName =
   | "cross" | "camera" | "frame" | "alert" | "info" | "sunrise" | "sun" | "moon" | "hand"
   | "utensils" | "check" | "bell" | "speaker" | "plus" | "pencil" | "trash" | "undo" | "x"
-  | "scan" | "calendar" | "clock" | "contrast" | "chevron" | "pill" | "shield";
+  | "scan" | "calendar" | "clock" | "contrast" | "chevron" | "pill" | "shield" | "help" | "globe";
 
 const paths: Record<IconName, ReactNode> = {
   cross: <path d="M12 5v14M5 12h14" />,
@@ -31,6 +31,8 @@ const paths: Record<IconName, ReactNode> = {
   chevron: <path d="m9 6 6 6-6 6" />,
   pill: <><rect x="2.8" y="8.5" width="18.4" height="7" rx="3.5" transform="rotate(-45 12 12)" /><path d="m8.5 8.5 7 7" /></>,
   shield: <><path d="M12 3 5 6v5.5c0 4.6 3 8.5 7 9.8 4-1.3 7-5.2 7-9.8V6l-7-3Z" /><path d="m9 12.2 2 2 4.2-4.2" /></>,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.1-2.4 3.4M12 17.2v.1" /></>,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
 };
 
 export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {

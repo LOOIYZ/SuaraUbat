@@ -4,6 +4,7 @@ import type { TtsLanguage } from "../../../lib/tts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_TEXT_LENGTH = 1000;
 const CHUNK_LIMIT = 180;

@@ -13,6 +13,7 @@ import {
   isMealRelation,
   isScheduledMedicine,
   isScheduleSlot,
+  isValidPhotoDataUrl,
   type GroupedSchedule,
   type MealRelation,
   type ScheduleSlot,
@@ -357,8 +358,9 @@ export class LocalStore {
     dosageAmount: string;
     timingSlots: string[] | string;
     mealRelation?: MealRelation;
+    photoDataUrl?: string;
   }): Promise<{ medicine: ScheduledMedicine; grouped: GroupedSchedule } | StoreError> {
-    const { medicineName, dosageAmount, timingSlots, mealRelation } = input;
+    const { medicineName, dosageAmount, timingSlots, mealRelation, photoDataUrl } = input;
 
     if (typeof medicineName !== "string" || medicineName.trim().length === 0) {
       return new StoreError(400, "medicineName must be a non-empty string.");
@@ -374,6 +376,9 @@ export class LocalStore {
     }
     if (mealRelation !== undefined && !isMealRelation(mealRelation)) {
       return new StoreError(400, "mealRelation must be one of: before_meal, after_meal, anytime.");
+    }
+    if (photoDataUrl !== undefined && !isValidPhotoDataUrl(photoDataUrl)) {
+      return new StoreError(400, "photoDataUrl must be a valid base64 JPEG, PNG, or WebP image.");
     }
 
     const name = medicineName.trim().slice(0, MAX_MEDICINE_NAME_LENGTH);
@@ -394,6 +399,7 @@ export class LocalStore {
       dosageAmount: dosage,
       slots,
       mealRelation: relation,
+      ...(photoDataUrl ? { photoDataUrl } : {}),
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -412,6 +418,7 @@ export class LocalStore {
       slots?: ScheduleSlot[];
       timingSlots?: string[];
       mealRelation?: MealRelation;
+      photoDataUrl?: string | null;
     },
   ): Promise<{ medicine: ScheduledMedicine; grouped: GroupedSchedule } | StoreError> {
     const medicines = this.readMedicines();
@@ -421,9 +428,9 @@ export class LocalStore {
     }
 
     const keys = Object.keys(patch);
-    const allowedKeys = new Set(["dosageAmount", "slots", "timingSlots", "mealRelation"]);
+    const allowedKeys = new Set(["dosageAmount", "slots", "timingSlots", "mealRelation", "photoDataUrl"]);
     if (keys.length === 0 || keys.some((key) => !allowedKeys.has(key))) {
-      return new StoreError(400, "Only dosageAmount, slots, and mealRelation can be updated.");
+      return new StoreError(400, "Only dosageAmount, slots, mealRelation, and photoDataUrl can be updated.");
     }
 
     let nextDosage = existing.dosageAmount;
@@ -454,15 +461,29 @@ export class LocalStore {
       nextMealRelation = patch.mealRelation;
     }
 
+    let nextPhotoDataUrl = existing.photoDataUrl;
+    if (patch.photoDataUrl !== undefined) {
+      if (patch.photoDataUrl === null) {
+        nextPhotoDataUrl = undefined;
+      } else if (!isValidPhotoDataUrl(patch.photoDataUrl)) {
+        return new StoreError(400, "photoDataUrl must be a valid base64 JPEG, PNG, or WebP image.");
+      } else {
+        nextPhotoDataUrl = patch.photoDataUrl;
+      }
+    }
+
     if (containsIcNumber(nextDosage)) {
       return new StoreError(400, "Medicine fields must not contain IC numbers or personal data.");
     }
 
     const updated: ScheduledMedicine = {
-      ...existing,
+      id: existing.id,
+      medicineName: existing.medicineName,
       dosageAmount: nextDosage,
       slots: nextSlots,
       mealRelation: nextMealRelation,
+      ...(nextPhotoDataUrl ? { photoDataUrl: nextPhotoDataUrl } : {}),
+      createdAt: existing.createdAt,
       updatedAt: this.now().toISOString(),
     };
 
@@ -928,6 +949,7 @@ export function getDueReminders(
         medicineName: medicine.medicineName,
         dosageAmount: medicine.dosageAmount,
         mealRelation: medicine.mealRelation,
+        ...(medicine.photoDataUrl ? { photoDataUrl: medicine.photoDataUrl } : {}),
       }));
     if (takenKeys) {
       slotMedicines = slotMedicines.filter(

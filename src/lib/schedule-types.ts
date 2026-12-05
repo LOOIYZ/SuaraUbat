@@ -10,6 +10,7 @@ export type ScheduledMedicine = {
   dosageAmount: string;
   slots: ScheduleSlot[];
   mealRelation: MealRelation;
+  photoDataUrl?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -43,23 +44,46 @@ export function containsIcNumber(...texts: Array<string | undefined>): boolean {
   return texts.some((text) => typeof text === "string" && icNumberPattern.test(text));
 }
 
-const scheduledMedicineFields = {
-  id: true,
-  medicineName: true,
-  dosageAmount: true,
-  slots: true,
-  mealRelation: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Record<keyof ScheduledMedicine, true>;
-const scheduledMedicineFieldNames = Object.keys(scheduledMedicineFields);
+const MAX_PHOTO_DATA_URL_LENGTH = 130_000;
+const PHOTO_DATA_URL_PATTERN = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function isValidPhotoDataUrl(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= MAX_PHOTO_DATA_URL_LENGTH &&
+    PHOTO_DATA_URL_PATTERN.test(value)
+  );
+}
+
+const requiredScheduledMedicineFields = [
+  "id",
+  "medicineName",
+  "dosageAmount",
+  "slots",
+  "mealRelation",
+  "createdAt",
+  "updatedAt",
+] as const;
+
+const allowedScheduledMedicineFields = new Set<string>([
+  ...requiredScheduledMedicineFields,
+  "photoDataUrl",
+]);
 
 export function isScheduledMedicine(value: unknown): value is ScheduledMedicine {
+  if (!isObject(value)) {
+    return false;
+  }
+
+  const keys = Object.keys(value);
   if (
-    !isObject(value) ||
-    Object.keys(value).length !== scheduledMedicineFieldNames.length ||
-    scheduledMedicineFieldNames.some((field) => !(field in value))
+    requiredScheduledMedicineFields.some((field) => !(field in value)) ||
+    keys.some((key) => !allowedScheduledMedicineFields.has(key))
   ) {
+    return false;
+  }
+
+  if (value.photoDataUrl !== undefined && !isValidPhotoDataUrl(value.photoDataUrl)) {
     return false;
   }
 
