@@ -1695,6 +1695,7 @@ export function mergeAuditResponse(
       warnings = stripAntibioticLines(warnings);
       if (warningTranslations) {
         warningTranslations = {
+          ...(warningTranslations.en !== undefined ? { en: stripAntibioticLines(warningTranslations.en) } : {}),
           ms: stripAntibioticLines(warningTranslations.ms),
           zh: stripAntibioticLines(warningTranslations.zh),
           yue: stripAntibioticLines(warningTranslations.yue),
@@ -1714,6 +1715,9 @@ export function mergeAuditResponse(
       warnings = stripMatchingLines(warnings, DROWSINESS_ALCOHOL_BOILERPLATE_PATTERN);
       if (warningTranslations) {
         warningTranslations = {
+          ...(warningTranslations.en !== undefined
+            ? { en: stripMatchingLines(warningTranslations.en, DROWSINESS_ALCOHOL_BOILERPLATE_PATTERN) }
+            : {}),
           ms: stripMatchingLines(warningTranslations.ms, DROWSINESS_ALCOHOL_BOILERPLATE_PATTERN),
           zh: stripMatchingLines(warningTranslations.zh, DROWSINESS_ALCOHOL_BOILERPLATE_PATTERN),
           yue: stripMatchingLines(warningTranslations.yue, DROWSINESS_ALCOHOL_BOILERPLATE_PATTERN),
@@ -1732,6 +1736,9 @@ export function mergeAuditResponse(
       warnings = stripMatchingLines(warnings, GASTRIC_BOILERPLATE_PATTERN);
       if (warningTranslations) {
         warningTranslations = {
+          ...(warningTranslations.en !== undefined
+            ? { en: stripMatchingLines(warningTranslations.en, GASTRIC_BOILERPLATE_PATTERN) }
+            : {}),
           ms: stripMatchingLines(warningTranslations.ms, GASTRIC_BOILERPLATE_PATTERN),
           zh: stripMatchingLines(warningTranslations.zh, GASTRIC_BOILERPLATE_PATTERN),
           yue: stripMatchingLines(warningTranslations.yue, GASTRIC_BOILERPLATE_PATTERN),

@@ -25,9 +25,22 @@ import { speakInstruction, stopSpeaking, type TtsLanguage } from "../lib/tts";
 import { useUiLanguage } from "../lib/ui-i18n";
 
 const mealLabels = {
-  after_meal: { ms: "Selepas makan", zh: "饭后", yue: "食飯後", ta: "உணவுக்குப் பின்" },
-  before_meal: { ms: "Sebelum makan", zh: "饭前", yue: "食飯前", ta: "உணவுக்கு முன்" },
+  after_meal: {
+    en: "After meal",
+    ms: "Selepas makan",
+    zh: "饭后",
+    yue: "食飯後",
+    ta: "உணவுக்குப் பின்",
+  },
+  before_meal: {
+    en: "Before meal",
+    ms: "Sebelum makan",
+    zh: "饭前",
+    yue: "食飯前",
+    ta: "உணவுக்கு முன்",
+  },
   anytime: {
+    en: "No meal rule stated",
     ms: "Tiada waktu makan dinyatakan",
     zh: "未注明与用餐的关系",
     yue: "冇寫明同食飯時間嘅關係",
@@ -37,10 +50,13 @@ const mealLabels = {
 
 const courseCopy: Record<
   CourseCompletion,
-  Record<TtsLanguage, { badge: string; detail: string }> & { en: string }
+  Record<TtsLanguage, { badge: string; detail: string }>
 > = {
   must_finish: {
-    en: "Must finish full course",
+    en: {
+      badge: "Must finish full course",
+      detail: "Finish all the medicine even if you feel better. Do not stop early.",
+    },
     ms: {
       badge: "Wajib dihabiskan",
       detail: "Habiskan semua ubat walaupun sudah rasa sihat. Jangan berhenti awal.",
@@ -59,7 +75,10 @@ const courseCopy: Record<
     },
   },
   as_needed: {
-    en: "No need to finish — take when needed",
+    en: {
+      badge: "No need to finish — take when needed",
+      detail: "Take only when needed. You may stop once your symptoms improve.",
+    },
     ms: {
       badge: "Tidak perlu dihabiskan",
       detail: "Ambil bila perlu sahaja. Boleh berhenti apabila gejala hilang.",
@@ -78,7 +97,10 @@ const courseCopy: Record<
     },
   },
   follow_doctor: {
-    en: "Follow doctor's schedule",
+    en: {
+      badge: "Follow doctor's schedule",
+      detail: "Keep taking as scheduled. Do not stop without your doctor's advice.",
+    },
     ms: {
       badge: "Ikut arahan doktor",
       detail: "Teruskan makan mengikut jadual. Jangan berhenti tanpa nasihat doktor.",
@@ -124,11 +146,37 @@ const panelLabels: Record<
   TtsLanguage,
   { purpose: string; howToTake: string; warnings: string }
 > = {
+  en: { purpose: "Core Function", howToTake: "How to take", warnings: "Warnings" },
   ms: { purpose: "Kegunaan Utama", howToTake: "Cara Makan", warnings: "Amaran" },
   zh: { purpose: "主要功效", howToTake: "服用方法", warnings: "注意事项" },
   yue: { purpose: "主要功效", howToTake: "食藥方法", warnings: "注意事項" },
   ta: { purpose: "முக்கிய பயன்", howToTake: "எடுத்துக்கொள்ளும் முறை", warnings: "எச்சரிக்கைகள்" },
 };
+
+function buildEnglishFallbackInstruction(scan: ScanResult): string {
+  const dose = formatDosageForLanguage(scan.dosageAmount, "en") || scan.dosageAmount.trim();
+  const parts: string[] = [];
+  if (dose) {
+    parts.push(`Take ${dose}${scan.medicineName ? ` of ${scan.medicineName}` : ""}.`);
+  } else if (scan.medicineName) {
+    parts.push(`Take ${scan.medicineName} as directed on the label.`);
+  }
+  if (scan.frequencyPerDay > 0) {
+    parts.push(
+      scan.frequencyPerDay === 1
+        ? "Once a day."
+        : `${scan.frequencyPerDay} times a day.`,
+    );
+  } else if (scan.timingSlots.includes("as_needed")) {
+    parts.push("Take when needed.");
+  }
+  if (scan.mealRelation === "after_meal") {
+    parts.push("Take after meals.");
+  } else if (scan.mealRelation === "before_meal") {
+    parts.push("Take before meals.");
+  }
+  return parts.join(" ");
+}
 
 const savedScanKey = "suaraubat:reviewed-scan:v1";
 const connectionError = "The scan service could not be reached. Check your connection and try again.";
@@ -270,7 +318,7 @@ export default function Home() {
   }, [sourceSheetOpen]);
 
   useEffect(() => {
-    if (uiLang === "ms" || uiLang === "zh" || uiLang === "ta") {
+    if (uiLang === "en" || uiLang === "ms" || uiLang === "zh" || uiLang === "ta") {
       setSelectedLanguage(uiLang);
     }
   }, [uiLang]);
@@ -290,7 +338,10 @@ export default function Home() {
     result && (result.needsReview || verificationStatus === "needs_review"),
   );
   const confirmedText = savedText[selectedLanguage];
-  const instruction = confirmedText ?? result?.translations[selectedLanguage] ?? "";
+  const rawTranslation = result?.translations[selectedLanguage]?.trim();
+  const instruction =
+    confirmedText ??
+    (rawTranslation || (result && selectedLanguage === "en" ? buildEnglishFallbackInstruction(result) : ""));
   const draft = drafts[selectedLanguage] ?? instruction;
   const reviewPending = Boolean(requiresSafetyReview && draft.trim() !== confirmedText);
   const showReviewEditor = Boolean(requiresSafetyReview && (reviewPending || editingReview));
@@ -772,7 +823,7 @@ export default function Home() {
                 <span className="purpose-icon" aria-hidden="true"><Icon name="pill" /></span>
                 <div className="purpose-copy">
                   <p className="eyebrow" lang={activeLanguage.locale}>
-                    {labels.purpose} · Core Function
+                    {selectedLanguage === "en" ? labels.purpose : `${labels.purpose} · Core Function`}
                   </p>
                   <p className="purpose-text" lang={activeLanguage.locale}>{purposeText}</p>
                 </div>
@@ -787,7 +838,9 @@ export default function Home() {
                     <strong className="course-badge" lang={activeLanguage.locale}>
                       {courseInfo[selectedLanguage].badge}
                     </strong>
-                    <span className="course-en">{courseInfo.en}</span>
+                    {selectedLanguage !== "en" && (
+                      <span className="course-en">{courseInfo.en.badge}</span>
+                    )}
                   </div>
                 </div>
                 <p className="course-detail" lang={activeLanguage.locale}>
@@ -850,7 +903,7 @@ export default function Home() {
               <div className="instruction-block">
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                   <p className="eyebrow" lang={activeLanguage.locale}>
-                    {labels.howToTake} · How to take
+                    {selectedLanguage === "en" ? labels.howToTake : `${labels.howToTake} · How to take`}
                   </p>
                   {requiresSafetyReview && (
                     <button
@@ -878,10 +931,16 @@ export default function Home() {
             )}
 
             {warningPoints.length > 0 && (
-              <div className="warning-box" role="note" aria-label={`${labels.warnings} · Warnings`}>
+              <div
+                className="warning-box"
+                role="note"
+                aria-label={selectedLanguage === "en" ? labels.warnings : `${labels.warnings} · Warnings`}
+              >
                 <div className="warning-head">
                   <Icon name="alert" />
-                  <strong lang={activeLanguage.locale}>{labels.warnings} · Warnings</strong>
+                  <strong lang={activeLanguage.locale}>
+                    {selectedLanguage === "en" ? labels.warnings : `${labels.warnings} · Warnings`}
+                  </strong>
                 </div>
                 <ul className="point-list warning-points" lang={activeLanguage.locale}>
                   {warningPoints.map((point, index) => (

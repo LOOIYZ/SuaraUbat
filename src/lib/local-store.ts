@@ -834,6 +834,12 @@ export function buildReminderScripts(
   const labels = ALARM_SLOT_LABELS[slot];
 
   const list = {
+    en: medicines
+      .map(
+        (medicine) =>
+          `${sanitizeMedicineName(medicine.medicineName)}, ${sanitizeDosageAmount(medicine.dosageAmount)}`,
+      )
+      .join(", "),
     ms: medicines
       .map(
         (medicine) =>
@@ -861,6 +867,7 @@ export function buildReminderScripts(
   };
 
   return {
+    en: `Time for your ${slot} medicine. Please take ${list.en}.`,
     ms: `Masa untuk makan ubat waktu ${labels.ms}. Sila ambil ${list.ms}.`,
     zh: `现在是${labels.zh}吃药时间。请服用${list.zh}。`,
     yue: `依家系${labels.yue}食药时间。请食${list.yue}。`,

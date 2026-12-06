@@ -10,6 +10,7 @@ const MAX_TEXT_LENGTH = 1000;
 const CHUNK_LIMIT = 180;
 
 const ttsLanguageCodes: Record<TtsLanguage, string> = {
+  en: "en",
   ms: "ms",
   zh: "zh-CN",
   yue: "yue",
@@ -17,7 +18,7 @@ const ttsLanguageCodes: Record<TtsLanguage, string> = {
 };
 
 function isTtsLanguage(value: unknown): value is TtsLanguage {
-  return value === "ms" || value === "zh" || value === "yue" || value === "ta";
+  return value === "en" || value === "ms" || value === "zh" || value === "yue" || value === "ta";
 }
 
 /** Splits text into ≤180-character chunks at sentence or word boundaries. */
@@ -81,7 +82,7 @@ export async function POST(request: Request): Promise<Response> {
 
   if (!isObject(body) || typeof body.text !== "string" || !isTtsLanguage(body.language)) {
     return Response.json(
-      { error: "text (string) and language (ms, zh, yue, ta) are required." },
+      { error: "text (string) and language (en, ms, zh, yue, ta) are required." },
       { status: 400 },
     );
   }

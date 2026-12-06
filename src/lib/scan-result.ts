@@ -38,10 +38,10 @@ export type ScanResult = {
   frequencyPerDay: (typeof frequencies)[number];
   timingSlots: Array<(typeof timingSlots)[number]>;
   mealRelation: (typeof mealRelations)[number];
-  translations: Record<(typeof languages)[number], string>;
+  translations: Record<(typeof languages)[number], string> & { en?: string };
   warnings: string;
-  warningTranslations?: Record<(typeof languages)[number], string>;
-  medicineFunction?: Record<(typeof languages)[number], string>;
+  warningTranslations?: Record<(typeof languages)[number], string> & { en?: string };
+  medicineFunction?: Record<(typeof languages)[number], string> & { en?: string };
   courseCompletion?: CourseCompletion;
   needsReview: boolean;
   reviewReason: string | null;
@@ -296,6 +296,7 @@ export function normalizeScanResult(value: unknown): ScanResult | undefined {
     languages.every((language) => typeof rawWarningTranslations[language] === "string")
   ) {
     warningTranslations = {
+      ...(typeof rawWarningTranslations.en === "string" ? { en: rawWarningTranslations.en } : {}),
       ms: rawWarningTranslations.ms as string,
       zh: rawWarningTranslations.zh as string,
       yue: rawWarningTranslations.yue as string,
@@ -310,6 +311,7 @@ export function normalizeScanResult(value: unknown): ScanResult | undefined {
     languages.every((language) => typeof rawFunction[language] === "string")
   ) {
     medicineFunction = {
+      ...(typeof rawFunction.en === "string" ? { en: rawFunction.en } : {}),
       ms: rawFunction.ms as string,
       zh: rawFunction.zh as string,
       yue: rawFunction.yue as string,
@@ -353,6 +355,9 @@ export function normalizeScanResult(value: unknown): ScanResult | undefined {
     timingSlots: value.timingSlots,
     mealRelation: value.mealRelation,
     translations: {
+      ...(typeof (value.translations as Record<string, unknown>).en === "string"
+        ? { en: (value.translations as Record<string, unknown>).en as string }
+        : {}),
       ms: value.translations.ms,
       zh: value.translations.zh,
       yue: value.translations.yue,

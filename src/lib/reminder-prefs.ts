@@ -27,7 +27,7 @@ function write(key: string, value: unknown): void {
 
 export function getVoiceLanguage(): TtsLanguage {
   const value = read<string>(VOICE_KEY, "ms");
-  return value === "zh" || value === "yue" || value === "ta" ? value : "ms";
+  return value === "en" || value === "zh" || value === "yue" || value === "ta" ? value : "ms";
 }
 
 export function setVoiceLanguage(language: TtsLanguage): void {

@@ -39,6 +39,7 @@ export interface DueMedicineItem {
 }
 
 export interface ReminderScripts {
+  en: string;
   ms: string;
   zh: string;
   yue: string;

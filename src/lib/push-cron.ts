@@ -20,10 +20,20 @@ export interface PushSenderLike {
 
 interface WebPushErrorShape {
   statusCode?: number;
+  body?: string;
+  message?: string;
 }
 
 function isWebPushError(cause: unknown): cause is WebPushErrorShape {
   return cause instanceof Error && "statusCode" in cause && typeof (cause as WebPushErrorShape).statusCode === "number";
+}
+
+function describePushError(cause: unknown): string {
+  if (isWebPushError(cause)) {
+    const body = typeof cause.body === "string" && cause.body.trim() ? ` (${cause.body.trim().slice(0, 120)})` : "";
+    return `HTTP ${cause.statusCode}${body}`;
+  }
+  return cause instanceof Error ? cause.message : "Unknown push error";
 }
 
 /** "HH:MM" bucket labels for now and the previous two minutes (MYT). */
@@ -41,7 +51,13 @@ function toMinutes(time: string): number {
   return h * 60 + m;
 }
 
-export type CronResult = { checkedBuckets: string[]; sent: number; pruned: number };
+export type CronResult = {
+  checkedBuckets: string[];
+  sent: number;
+  pruned: number;
+  failed: number;
+  errors?: string[];
+};
 
 export async function runPushCron(
   store: PushStore,
@@ -49,7 +65,7 @@ export async function runPushCron(
   now = new Date(),
 ): Promise<CronResult> {
   const checkedBuckets = catchUpBuckets(now);
-  const result: CronResult = { checkedBuckets, sent: 0, pruned: 0 };
+  const result: CronResult = { checkedBuckets, sent: 0, pruned: 0, failed: 0 };
   if (!sender) return result;
 
   const entries = await store.sunDueBuckets(checkedBuckets);
@@ -124,7 +140,11 @@ export async function runPushCron(
           result.pruned += 1;
           break; // Device record is gone; skip its remaining slots.
         }
-        // Transient failure: the next catch-up tick retries within 3 minutes.
+        const detail = describePushError(cause);
+        console.error(`Web Push send failed for ${deviceId}:${slot}:`, detail);
+        result.failed += 1;
+        if (!result.errors) result.errors = [];
+        if (result.errors.length < 10) result.errors.push(`${slot}: ${detail}`);
       }
     }
   }

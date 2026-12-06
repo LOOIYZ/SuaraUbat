@@ -58,12 +58,14 @@ Return ONLY valid JSON matching this exact schema (keep \`handwritten_indication
   "timingSlots": ["morning" | "afternoon" | "evening" | "night" | "as_needed"],
   "mealRelation": "after_meal" | "before_meal" | "anytime",
   "translations": {
+    "en": "string (clear, natural spoken English sentence for TTS)",
     "ms": "string (natural Malaysian Malay sentence for TTS)",
     "zh": "string (natural Mandarin sentence for TTS)",
     "yue": "string (natural spoken Cantonese sentence for TTS)",
     "ta": "string (natural Tamil sentence for TTS)"
   },
   "medicineFunction": {
+    "en": "string (short plain-language core function in English)",
     "ms": "string (short plain-language core function in Malaysian Malay)",
     "zh": "string (short plain-language core function in Mandarin)",
     "yue": "string (short plain-language core function in spoken Cantonese)",
@@ -72,6 +74,7 @@ Return ONLY valid JSON matching this exact schema (keep \`handwritten_indication
   "courseCompletion": "must_finish" | "as_needed" | "follow_doctor",
   "warnings": "string (short newline-separated warning points in Malaysian Malay for CHECKED/WRITTEN warnings only, or empty string)",
   "warningTranslations": {
+    "en": "string (English warnings, or empty string)",
     "ms": "string (Malaysian Malay warnings, or empty string)",
     "zh": "string (Mandarin warnings, or empty string)",
     "yue": "string (spoken Cantonese warnings, or empty string)",
@@ -122,11 +125,11 @@ Return ONLY valid JSON matching this exact schema:
     "frequencyPerDay": "number (0, 1, 2, 3, or 4)",
     "timingSlots": ["morning" | "afternoon" | "evening" | "night" | "as_needed"],
     "mealRelation": "after_meal" | "before_meal" | "anytime",
-    "translations": { "ms": "string", "zh": "string", "yue": "string", "ta": "string" },
-    "medicineFunction": { "ms": "string", "zh": "string", "yue": "string", "ta": "string" },
+    "translations": { "en": "string", "ms": "string", "zh": "string", "yue": "string", "ta": "string" },
+    "medicineFunction": { "en": "string", "ms": "string", "zh": "string", "yue": "string", "ta": "string" },
     "courseCompletion": "must_finish" | "as_needed" | "follow_doctor",
     "warnings": "string",
-    "warningTranslations": { "ms": "string", "zh": "string", "yue": "string", "ta": "string" },
+    "warningTranslations": { "en": "string", "ms": "string", "zh": "string", "yue": "string", "ta": "string" },
     "needsReview": "boolean",
     "reviewReason": "string or null"
   }

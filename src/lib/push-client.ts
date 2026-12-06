@@ -17,8 +17,20 @@ const SYNC_DEBOUNCE_MS = 400;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let syncPromise: Promise<void> | null = null;
 
+function getVapidPublicKey(): string {
+  return (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "").trim();
+}
+
 function vapidKeyConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  return getVapidPublicKey().length > 0;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function readUiLanguage(): PushUiLanguage {
@@ -123,19 +135,32 @@ async function buildSyncPayload(subscription: PushSubscription): Promise<PushSyn
     slots,
   };}
 
-async function syncPushStateNow(): Promise<void> {
+async function syncPushStateNow(): Promise<{ ok: boolean; reason?: string }> {
   try {
     const subscription = await getActiveSubscription();
-    if (!subscription) return;
+    if (!subscription) return { ok: false, reason: "no-subscription" };
     const payload = await buildSyncPayload(subscription);
-    if (!payload) return;
-    await fetch("/api/push/sync", {
+    if (!payload) return { ok: false, reason: "no-payload" };
+    const response = await fetch("/api/push/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      keepalive: true,
     });
-  } catch {
-    // Offline or local-only fallback is always acceptable.
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const body = (await response.json()) as { error?: string; configured?: boolean };
+        if (body.configured === false) detail = "Server push storage (Upstash Redis) is not configured.";
+        else if (body.error) detail = body.error;
+      } catch {
+        // Keep HTTP status fallback.
+      }
+      return { ok: false, reason: detail };
+    }
+    return { ok: true };
+  } catch (cause) {
+    return { ok: false, reason: cause instanceof Error ? cause.message : "Network error during push sync." };
   }
 }
 
@@ -149,18 +174,33 @@ export function schedulePushSync(): void {
   if (syncTimer !== null) clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     syncTimer = null;
-    syncPromise = syncPushStateNow();
+    syncPromise = syncPushStateNow().then(() => undefined);
   }, SYNC_DEBOUNCE_MS);
 }
 
 export async function registerAndSubscribePush(): Promise<{
   subscribed: boolean;
+  synced: boolean;
   reason?: string;
 }> {
-  if (typeof window === "undefined") return { subscribed: false, reason: "no-window" };
-  if (!("serviceWorker" in navigator)) return { subscribed: false, reason: "no-service-worker" };
-  if (!("PushManager" in window)) return { subscribed: false, reason: "no-push-manager" };
-  if (!vapidKeyConfigured()) return { subscribed: false, reason: "no-vapid-key" };
+  if (typeof window === "undefined") return { subscribed: false, synced: false, reason: "no-window" };
+  if (!window.isSecureContext) {
+    return { subscribed: false, synced: false, reason: "Background push requires HTTPS." };
+  }
+  if (!("serviceWorker" in navigator)) {
+    return { subscribed: false, synced: false, reason: "Service Worker not supported in this browser." };
+  }
+  if (!("PushManager" in window)) {
+    return { subscribed: false, synced: false, reason: "Web Push not supported in this browser." };
+  }
+  const vapidPublicKey = getVapidPublicKey();
+  if (!vapidPublicKey) {
+    return {
+      subscribed: false,
+      synced: false,
+      reason: "NEXT_PUBLIC_VAPID_PUBLIC_KEY is missing in this build.",
+    };
+  }
 
   try {
     const registration = await navigator.serviceWorker.register("/sw.js", {
@@ -169,11 +209,17 @@ export async function registerAndSubscribePush(): Promise<{
     });
     await navigator.serviceWorker.ready;
 
+    const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
     let subscription = await registration.pushManager.getSubscription();
+    if (subscription?.options?.applicationServerKey) {
+      const existingKey = new Uint8Array(subscription.options.applicationServerKey);
+      if (!bytesEqual(existingKey, applicationServerKey)) {
+        // Stale subscription created with an older VAPID key: replace it.
+        await subscription.unsubscribe();
+        subscription = null;
+      }
+    }
     if (!subscription) {
-      const applicationServerKey = urlBase64ToUint8Array(
-        process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY as string,
-      );
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
@@ -181,10 +227,46 @@ export async function registerAndSubscribePush(): Promise<{
     }
 
     readDeviceId(); // persist the id before the first sync uses it
-    await syncPushStateNow();
-    return { subscribed: true };
+    const sync = await syncPushStateNow();
+    if (!sync.ok) {
+      return { subscribed: true, synced: false, reason: sync.reason };
+    }
+    return { subscribed: true, synced: true };
   } catch (cause) {
-    return { subscribed: false, reason: cause instanceof Error ? cause.message : "unknown" };
+    return {
+      subscribed: false,
+      synced: false,
+      reason: cause instanceof Error ? cause.message : "Could not subscribe to background push.",
+    };
+  }
+}
+
+export async function sendTestPush(): Promise<{
+  ok: boolean;
+  activeSlots?: number;
+  error?: string;
+}> {
+  const reg = await registerAndSubscribePush();
+  if (!reg.subscribed || !reg.synced) {
+    return { ok: false, error: reg.reason || "Background push is not active on this device." };
+  }
+  try {
+    const response = await fetch("/api/push/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId: readDeviceId() }),
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      activeSlots?: number;
+      error?: string;
+    };
+    if (!response.ok || !data.ok) {
+      return { ok: false, error: data.error || `Test push failed (HTTP ${response.status}).` };
+    }
+    return { ok: true, activeSlots: data.activeSlots };
+  } catch (cause) {
+    return { ok: false, error: cause instanceof Error ? cause.message : "Network error sending test push." };
   }
 }
 

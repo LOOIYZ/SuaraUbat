@@ -19,6 +19,7 @@ export const mealMeta: Record<MealRelation, { ms: string; en: string }> = {
 };
 
 export const voiceLanguages: ReadonlyArray<{ key: TtsLanguage; label: string; locale: string }> = [
+  { key: "en", label: "English", locale: "en-MY" },
   { key: "ms", label: "Bahasa Melayu", locale: "ms-MY" },
   { key: "zh", label: "华语", locale: "zh-CN" },
   { key: "yue", label: "粤语", locale: "yue-HK" },
@@ -136,48 +137,56 @@ type DosageUnitKey = "tablet" | "capsule" | "teaspoon" | "tablespoon" | "spoon" 
 
 const dosageUnitLabels: Record<DosageUnitKey, Record<TtsLanguage, { singular: string; plural: string }>> = {
   tablet: {
+    en: { singular: "tablet", plural: "tablets" },
     ms: { singular: "biji", plural: "biji" },
     zh: { singular: "粒", plural: "粒" },
     yue: { singular: "粒", plural: "粒" },
     ta: { singular: "மாத்திரை", plural: "மாத்திரைகள்" },
   },
   capsule: {
+    en: { singular: "capsule", plural: "capsules" },
     ms: { singular: "kapsul", plural: "kapsul" },
     zh: { singular: "颗胶囊", plural: "颗胶囊" },
     yue: { singular: "粒膠囊", plural: "粒膠囊" },
     ta: { singular: "காப்ஸ்யூல்", plural: "காப்ஸ்யூல்கள்" },
   },
   teaspoon: {
+    en: { singular: "teaspoon", plural: "teaspoons" },
     ms: { singular: "sudu teh", plural: "sudu teh" },
     zh: { singular: "茶匙", plural: "茶匙" },
     yue: { singular: "茶匙", plural: "茶匙" },
     ta: { singular: "தேக்கரண்டி", plural: "தேக்கரண்டி" },
   },
   tablespoon: {
+    en: { singular: "tablespoon", plural: "tablespoons" },
     ms: { singular: "sudu besar", plural: "sudu besar" },
     zh: { singular: "汤匙", plural: "汤匙" },
     yue: { singular: "湯匙", plural: "湯匙" },
     ta: { singular: "மேசைக்கரண்டி", plural: "மேசைக்கரண்டி" },
   },
   spoon: {
+    en: { singular: "spoon", plural: "spoons" },
     ms: { singular: "sudu", plural: "sudu" },
     zh: { singular: "匙", plural: "匙" },
     yue: { singular: "匙", plural: "匙" },
     ta: { singular: "கரண்டி", plural: "கரண்டி" },
   },
   sachet: {
+    en: { singular: "sachet", plural: "sachets" },
     ms: { singular: "peket", plural: "peket" },
     zh: { singular: "包", plural: "包" },
     yue: { singular: "包", plural: "包" },
     ta: { singular: "பாக்கெட்", plural: "பாக்கெட்டுகள்" },
   },
   ml: {
+    en: { singular: "ml", plural: "ml" },
     ms: { singular: "ml", plural: "ml" },
     zh: { singular: "毫升", plural: "毫升" },
     yue: { singular: "毫升", plural: "毫升" },
     ta: { singular: "மில்லி", plural: "மில்லி" },
   },
   drop: {
+    en: { singular: "drop", plural: "drops" },
     ms: { singular: "titik", plural: "titik" },
     zh: { singular: "滴", plural: "滴" },
     yue: { singular: "滴", plural: "滴" },

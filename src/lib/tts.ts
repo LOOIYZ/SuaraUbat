@@ -1,4 +1,5 @@
 const locales = {
+  en: "en-MY",
   ms: "ms-MY",
   zh: "zh-CN",
   yue: "zh-HK",
@@ -7,6 +8,7 @@ const locales = {
 
 export type TtsLanguage = keyof typeof locales;
 
+const englishTag = /^en(-|$)/;
 const malayTag = /^(ms|msa|zsm)(-|$)/;
 const indonesianTag = /^(id|ind)(-|$)/;
 const mandarinTag = /^(zh|cmn)(-|$)/;
@@ -21,6 +23,12 @@ const tagMatches = (pattern: RegExp) => (tag: string) => pattern.test(tag);
 // a generic Chinese fallback would read it through a Mandarin voice, so a
 // missing Cantonese voice fails playback instead of mispronouncing.
 const voicePriorities: Record<TtsLanguage, Array<(tag: string) => boolean>> = {
+  en: [
+    (tag) => tag === "en-my" || tag === "en-sg",
+    (tag) => tag === "en-gb",
+    (tag) => tag === "en-us",
+    tagMatches(englishTag),
+  ],
   ms: [
     (tag) => tag === "ms-my",
     tagMatches(malayTag),

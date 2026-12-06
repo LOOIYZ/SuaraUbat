@@ -9,7 +9,7 @@ import { isAudioUnlocked, playChime, unlockAudio } from "../../lib/chime";
 import { api, ApiError } from "../../lib/client-api";
 import { formatClock, slotMeta, voiceLanguages } from "../../lib/dose-format";
 import { getVoiceLanguage, setVoiceLanguage, showReminder } from "../../lib/reminder-prefs";
-import { registerAndSubscribePush } from "../../lib/push-client";
+import { registerAndSubscribePush, sendTestPush } from "../../lib/push-client";
 import { speakInstruction, stopSpeaking, type TtsLanguage } from "../../lib/tts";
 import { useUiLanguage } from "../../lib/ui-i18n";
 
@@ -21,6 +21,7 @@ function getPermission(): PermState {
 }
 
 const sampleVoice: Record<TtsLanguage, string> = {
+  en: "It is time to take your medicine now.",
   ms: "Masa untuk makan ubat anda sekarang.",
   zh: "现在是您吃药的时间了。",
   yue: "而家係你食藥嘅時間啦。",
@@ -37,6 +38,23 @@ export default function RemindersPage() {
   const [permission, setPermission] = useState<PermState>("default");
   const [audioReady, setAudioReady] = useState(false);
   const [voiceLang, setVoiceLang] = useState<TtsLanguage>("ms");
+  const [pushStatus, setPushStatus] = useState<"idle" | "checking" | "ready" | "error">("idle");
+  const [pushError, setPushError] = useState("");
+  const [testingPush, setTestingPush] = useState(false);
+
+  const syncPushRegistration = useCallback(async () => {
+    setPushStatus("checking");
+    setPushError("");
+    const result = await registerAndSubscribePush();
+    if (result.subscribed && result.synced) {
+      setPushStatus("ready");
+      setPushError("");
+    } else {
+      setPushStatus("error");
+      setPushError(result.reason || "Background push could not be enabled.");
+    }
+    return result;
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -49,11 +67,15 @@ export default function RemindersPage() {
   }, []);
 
   useEffect(() => {
-    setPermission(getPermission());
+    const perm = getPermission();
+    setPermission(perm);
     setAudioReady(isAudioUnlocked());
     setVoiceLang(getVoiceLanguage());
     void load();
-  }, [load]);
+    if (perm === "granted") {
+      void syncPushRegistration();
+    }
+  }, [load, syncPushRegistration]);
 
   async function enableAlerts() {
     setError("");
@@ -72,19 +94,48 @@ export default function RemindersPage() {
     }
 
     // Background reminders: register the service worker and subscribe to web
-    // push so alerts keep arriving after the browser is closed. Silently
-    // degrades to in-tab reminders when push is unavailable.
-    if (nextPerm === "granted") void registerAndSubscribePush();
+    // push so alerts keep arriving after the browser is closed.
+    let pushOk = false;
+    if (nextPerm === "granted") {
+      const reg = await syncPushRegistration();
+      pushOk = reg.subscribed && reg.synced;
+    }
 
     if (unlocked) {
       await playChime();
-      setFeedback(
-        nextPerm === "denied"
-          ? t.reminders.soundBlockedFeedback
-          : t.reminders.soundActiveFeedback,
-      );
+      if (nextPerm === "denied") {
+        setFeedback(t.reminders.soundBlockedFeedback);
+      } else if (nextPerm === "granted" && !pushOk) {
+        setFeedback("Sound enabled, but background push setup failed — see notice below.");
+      } else {
+        setFeedback(t.reminders.soundActiveFeedback);
+      }
     } else {
       setFeedback(t.reminders.audioUnlockFailed);
+    }
+  }
+
+  async function handleTestPush() {
+    if (testingPush) return;
+    setTestingPush(true);
+    setError("");
+    setFeedback("");
+    try {
+      const result = await sendTestPush();
+      if (result.ok) {
+        setPushStatus("ready");
+        setPushError("");
+        const slotNote =
+          result.activeSlots === 0
+            ? " Note: you have 0 active alarm slots with medicines assigned — add a medicine to an enabled slot for scheduled alerts to fire."
+            : ` (${result.activeSlots} active slot${result.activeSlots === 1 ? "" : "s"} synced.)`;
+        setFeedback(`Test push sent! You should receive a phone notification now.${slotNote}`);
+      } else {
+        setPushStatus("error");
+        setPushError(result.error || "Test push failed.");
+      }
+    } finally {
+      setTestingPush(false);
     }
   }
 
@@ -208,11 +259,31 @@ export default function RemindersPage() {
           <span className={`status-dot ${audioReady ? "status-on" : "status-off"}`}>
             {audioReady ? t.reminders.statusReady : t.reminders.statusLocked}
           </span>
-          <button type="button" className={`btn ${alertsActive ? "btn-secondary" : "btn-primary"}`} onClick={() => void enableAlerts()}>
-            <Icon name="bell" />
-            <span>{alertsActive ? t.reminders.testChimeBtn : t.reminders.enableBtn}</span>
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            <button type="button" className={`btn ${alertsActive ? "btn-secondary" : "btn-primary"}`} onClick={() => void enableAlerts()}>
+              <Icon name="bell" />
+              <span>{alertsActive ? t.reminders.testChimeBtn : t.reminders.enableBtn}</span>
+            </button>
+            {permission === "granted" && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={testingPush || pushStatus === "checking"}
+                onClick={() => void handleTestPush()}
+              >
+                <Icon name="bell" />
+                <span>{testingPush ? "Sending test…" : "Send test push"}</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {permission === "granted" && pushStatus === "error" && pushError && (
+          <p className="notice notice-error" role="alert" style={{ marginTop: "0.75rem" }}>
+            <Icon name="alert" />
+            <span>Background push error: {pushError}</span>
+          </p>
+        )}
       </section>
 
       {error && (
