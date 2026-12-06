@@ -1,3 +1,4 @@
+import { Redis } from "@upstash/redis";
 import type { AlarmSlot } from "./alarm-types";
 import { PUSH_SLOTS, type PushSyncPayload, type StoredPushDevice } from "./push-types";
 
@@ -40,11 +41,7 @@ function createUpstashClient(): PushRedisLike | null {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return null;
-  // Lazy require-style import keeps tests (which never set the env vars) from
-  // needing to mock the real package.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Redis } = require("@upstash/redis") as { Redis: new (config: { url: string; token: string }) => PushRedisLike };
-  return new Redis({ url, token });
+  return new Redis({ url, token }) as unknown as PushRedisLike;
 }
 
 export class PushStoreError extends Error {

@@ -1,7 +1,6 @@
 import { isAlarmSlot, type AlarmSlot } from "./alarm-types";
 import { getMalaysiaDateString, getMalaysiaTimeParts, getPreviousMalaysiaDateString } from "./local-store";
 import { formatPushNotificationBody, formatPushNotificationTitle, pushNotificationUrl } from "./push-copy";
-import type { StoredPushDevice } from "./push-types";
 import type { PushStore } from "./push-store";
 
 /**
@@ -13,9 +12,9 @@ import type { PushStore } from "./push-store";
 /** Web Push sender injectable for tests. */
 export interface PushSenderLike {
   sendNotification(
-    subscription: StoredPushDevice["subscription"],
+    subscription: unknown,
     payload: string,
-    options: { TTL: number; urgency: string },
+    options: { TTL: number; urgency: "very-low" | "low" | "normal" | "high" },
   ): Promise<unknown>;
 }
 

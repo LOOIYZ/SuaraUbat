@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import * as webpush from "web-push";
 import { type NextRequest } from "next/server";
 import { type PushSenderLike, runPushCron } from "../../../../lib/push-cron";
 import { getPushStore } from "../../../../lib/push-store";
@@ -24,18 +25,11 @@ function secretsMatch(provided: string | null, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-interface WebPushModule {
-  setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void;
-  sendNotification: PushSenderLike["sendNotification"];
-}
-
 function createWebPushSender(): PushSenderLike | null {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   const subject = process.env.VAPID_SUBJECT;
   if (!publicKey || !privateKey) return null;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const webpush = require("web-push") as WebPushModule;
   webpush.setVapidDetails(subject || "mailto:suaraubat@example.com", publicKey, privateKey);
   return webpush;
 }
