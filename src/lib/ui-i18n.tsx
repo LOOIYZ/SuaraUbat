@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { MealRelation, ScheduleSlot } from "./schedule-types";
+import { schedulePushSync } from "./push-client";
 
 export type UiLanguage = "en" | "ms" | "zh" | "ta";
 
@@ -141,6 +142,7 @@ export type UiCopy = {
       snooze: string;
       close: string;
       notificationTitle: string;
+      tapToHear: string;
     };
   review: {
     bannerTitle: string;
@@ -302,6 +304,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       snooze: "{minutes} min more",
       close: "Close",
       notificationTitle: "Medicine time · {slot}",
+      tapToHear: "Tap to Hear Instructions",
     },
     review: {
       bannerTitle: "Please check the medicine name with a pharmacist or doctor",
@@ -482,6 +485,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       snooze: "{minutes} minit lagi",
       close: "Tutup",
       notificationTitle: "Masa ubat {slot}",
+      tapToHear: "Tekan untuk Dengar Arahan",
     },
     review: {
       bannerTitle: "Sila semak nama ubat bersama ahli farmasi / doktor",
@@ -662,6 +666,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       snooze: "{minutes} 分钟后再提醒",
       close: "关闭",
       notificationTitle: "服药时间 · {slot}",
+      tapToHear: "点按听取服药指示",
     },
     review: {
       bannerTitle: "请与药剂师或医生核对药名",
@@ -842,6 +847,7 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       snooze: "{minutes} நிமிடம் பிறகு",
       close: "மூடு",
       notificationTitle: "மருந்து நேரம் · {slot}",
+      tapToHear: "மருந்து வழிமுறைகளைக் கேட்க தட்டவும்",
     },
     review: {
       bannerTitle: "மருந்தின் பெயரை மருந்தாளர் அல்லது மருத்துவரிடம் சரிபார்க்கவும்",
@@ -926,6 +932,8 @@ export function UiLanguageProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage errors.
     }
+    // Refresh the push snapshot (today date + sliding TTL) once on mount.
+    schedulePushSync();
   }, []);
 
   const setLang = useCallback((next: UiLanguage) => {
@@ -935,6 +943,8 @@ export function UiLanguageProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage errors.
     }
+    // Keep future lock-screen notifications in the newly chosen language.
+    schedulePushSync();
   }, []);
 
   return (

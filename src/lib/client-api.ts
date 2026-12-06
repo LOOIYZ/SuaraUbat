@@ -2,6 +2,7 @@ import type { AlarmSettings, AlarmSlot, DueReminderPayload } from "./alarm-types
 import type { DailyDoseSummary, DoseLog } from "./dose-types";
 import type { GroupedSchedule, MealRelation, ScheduledMedicine, ScheduleSlot } from "./schedule-types";
 import { LocalStore, localStore, StoreError } from "./local-store";
+import { schedulePushSync } from "./push-client";
 
 export class ApiError extends Error {}
 
@@ -40,23 +41,49 @@ export type MedicinePatch = {
 export const api = {
   schedule: {
     list: () => localStore.listMedicines(),
-    create: (input: MedicineInput) => localStore.addMedicine(input).then(unwrap),
+    create: (input: MedicineInput) =>
+      localStore.addMedicine(input).then((result) => {
+        const unwrapped = unwrap(result);
+        schedulePushSync();
+        return unwrapped;
+      }),
     update: (id: string, patch: MedicinePatch) =>
-      localStore.updateMedicine(id, patch).then(unwrap),
-    remove: (id: string) => localStore.removeMedicine(id).then(unwrap),
+      localStore.updateMedicine(id, patch).then((result) => {
+        const unwrapped = unwrap(result);
+        schedulePushSync();
+        return unwrapped;
+      }),
+    remove: (id: string) =>
+      localStore.removeMedicine(id).then((result) => {
+        const unwrapped = unwrap(result);
+        schedulePushSync();
+        return unwrapped;
+      }),
   },
   alarms: {
     get: () => localStore.getAlarms(),
     patch: (slots: Partial<Record<AlarmSlot, { time?: string; enabled?: boolean }>>) =>
-      localStore.patchAlarms(slots).then(unwrap),
+      localStore.patchAlarms(slots).then((result) => {
+        const unwrapped = unwrap(result);
+        schedulePushSync();
+        return unwrapped;
+      }),
     due: (simulateSlot?: AlarmSlot) => localStore.getDueReminders({ simulateSlot }),
   },
   doses: {
     get: (date?: string) => localStore.getDailySummary(date),
     markTaken: (medicineId: string, slot: ScheduleSlot, date?: string) =>
-      localStore.markDoseTaken(medicineId, slot, date).then(unwrap),
+      localStore.markDoseTaken(medicineId, slot, date).then((result) => {
+        const unwrapped = unwrap(result);
+        schedulePushSync();
+        return unwrapped;
+      }),
     undo: (medicineId: string, slot: ScheduleSlot, date?: string) =>
-      localStore.undoDoseTaken(medicineId, slot, date).then(unwrap),
+      localStore.undoDoseTaken(medicineId, slot, date).then((result) => {
+        const unwrapped = unwrap(result);
+        schedulePushSync();
+        return unwrapped;
+      }),
   },
 };
 

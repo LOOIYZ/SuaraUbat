@@ -8,6 +8,7 @@ import { isAudioUnlocked, playChime, unlockAudio } from "../../lib/chime";
 import { api, ApiError } from "../../lib/client-api";
 import { formatClock, slotMeta, voiceLanguages } from "../../lib/dose-format";
 import { getVoiceLanguage, setVoiceLanguage, showReminder } from "../../lib/reminder-prefs";
+import { registerAndSubscribePush } from "../../lib/push-client";
 import { speakInstruction, stopSpeaking, type TtsLanguage } from "../../lib/tts";
 import { useUiLanguage } from "../../lib/ui-i18n";
 
@@ -68,6 +69,11 @@ export default function RemindersPage() {
       }
       setPermission(nextPerm);
     }
+
+    // Background reminders: register the service worker and subscribe to web
+    // push so alerts keep arriving after the browser is closed. Silently
+    // degrades to in-tab reminders when push is unavailable.
+    if (nextPerm === "granted") void registerAndSubscribePush();
 
     if (unlocked) {
       await playChime();

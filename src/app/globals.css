@@ -990,6 +990,11 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
 
 .reminder-head { display: grid; gap: .5rem; }
 .reminder-head h2 { font-size: 2.375rem; }
+.reminder-tap-hear {
+  min-height: 3.75rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
 .reminder-list { display: grid; gap: .875rem; }
 .reminder-list .med { box-shadow: none; }
 .reminder-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; }

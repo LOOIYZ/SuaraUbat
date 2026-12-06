@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DueReminderPayload } from "../lib/alarm-types";
-import { playChime } from "../lib/chime";
+import type { AlarmSlot, DueReminderPayload } from "../lib/alarm-types";
+import { isAudioUnlocked, playChime, unlockAudio } from "../lib/chime";
 import { api } from "../lib/client-api";
 import { formatClock, malaysiaToday } from "../lib/dose-format";
 import { useUiLanguage } from "../lib/ui-i18n";
@@ -24,10 +24,15 @@ const POLL_MS = 30_000;
 
 type Active = { payload: DueReminderPayload; key: string; test: boolean };
 
+function isValidSlot(value: string): value is AlarmSlot {
+  return value === "morning" || value === "afternoon" || value === "night";
+}
+
 export function ReminderCenter() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState<Active | null>(null);
   const activeRef = useRef<Active | null>(null);
+  const [voiceBlocked, setVoiceBlocked] = useState(false);
   const doses = useDoses();
   const { t } = useUiLanguage();
 
@@ -35,25 +40,50 @@ export function ReminderCenter() {
 
   const announce = useCallback((payload: DueReminderPayload) => {
     const text = payload.reminderScripts[getVoiceLanguage()];
+    // Android Chrome blocks autoplay after a cold launch from a notification
+    // tap: surface a prominent "Tap to Hear" button whenever audio or speech
+    // cannot start, and retry both from a real user gesture.
+    const speechFailed = () => setVoiceBlocked(true);
+    if (!isAudioUnlocked()) {
+      setVoiceBlocked(true);
+      speakInstruction(text, getVoiceLanguage(), speechFailed);
+    } else {
+      setVoiceBlocked(false);
+      speakInstruction(text, getVoiceLanguage(), speechFailed);
+    }
     void playChime().then(() => {
-      if (activeRef.current?.payload === payload) speakInstruction(text, getVoiceLanguage());
+      if (activeRef.current?.payload === payload) speakInstruction(text, getVoiceLanguage(), speechFailed);
     });
 
     if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
-      try {
-        const notice = new Notification(
-          `${t.reminderDialog.notificationTitle.replace("{slot}", t.slots[payload.slot])} · ${formatClock(payload.scheduledTime, t.locale)}`,
-          {
-          body: payload.medicines.map((m) => `${m.medicineName} — ${m.dosageAmount}`).join("\n"),
-          tag: `suaraubat-${payload.slot}`,
-          requireInteraction: true,
-        });
-        notice.onclick = () => { window.focus(); notice.close(); };
-      } catch {
-        // Some mobile browsers only allow notifications from a service worker.
-      }
+      const title = `${t.reminderDialog.notificationTitle.replace("{slot}", t.slots[payload.slot])} · ${formatClock(payload.scheduledTime, t.locale)}`;
+      const options = {
+        body: payload.medicines.map((m) => `${m.medicineName} — ${m.dosageAmount}`).join("\n"),
+        tag: `suaraubat-${payload.slot}`,
+        requireInteraction: true,
+      };
+      // Mobile browsers only fire notifications from a service worker when
+      // one is registered, so prefer it before the page-context fallback.
+      const viaServiceWorker =
+        typeof navigator !== "undefined" && "serviceWorker" in navigator
+          ? navigator.serviceWorker
+              .ready.then((registration) =>
+                registration.showNotification(title, { ...options, data: { url: `/today?remind=${payload.slot}`, slot: payload.slot } }),
+              )
+              .catch(() => false)
+          : Promise.resolve(false);
+      void viaServiceWorker.then((shown) => {
+        if (shown === false) {
+          try {
+            const notice = new Notification(title, options);
+            notice.onclick = () => { window.focus(); notice.close(); };
+          } catch {
+            // Some mobile browsers only allow notifications from a service worker.
+          }
+        }
+      });
     }
-  }, [t.locale]);
+  }, [t.locale, t.reminderDialog, t.slots]);
 
   const refreshDoses = doses.refresh;
   const open = useCallback((payload: DueReminderPayload, test: boolean) => {
@@ -62,6 +92,41 @@ export function ReminderCenter() {
     setActive({ payload, key, test });
     announce(payload);
   }, [announce, refreshDoses]);
+
+  const openSlotFromNotification = useCallback(async (slot: AlarmSlot) => {
+    try {
+      // Filters out medicines already taken today, so a stale notification
+      // tap with everything done shows the all-taken dialog or nothing.
+      const { dueReminders } = await api.alarms.due(slot);
+      if (dueReminders.length > 0) open(dueReminders[0], false);
+    } catch {
+      // Offline: the in-tab polling will pick the reminder up shortly.
+    }
+  }, [open]);
+
+  // Open directly when cold-launched from a notification tap (?remind=<slot>).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const slot = params.get("remind");
+    if (slot && isValidSlot(slot)) {
+      // Strip the param so a page refresh does not re-pop the dialog.
+      window.history.replaceState(null, "", window.location.pathname);
+      void openSlotFromNotification(slot);
+    }
+  }, [openSlotFromNotification]);
+
+  // Focus an already-open tab via the service worker's notificationclick.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; slot?: string } | null;
+      if (data?.type === "SUARAUBAT_OPEN_REMINDER" && data.slot && isValidSlot(data.slot)) {
+        void openSlotFromNotification(data.slot);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [openSlotFromNotification]);
 
   // Poll for due reminders.
   useEffect(() => {
@@ -135,6 +200,19 @@ export function ReminderCenter() {
 
   const payload = active?.payload;
 
+  // Retries audio and speech from a real user gesture (Android autoplay quirk).
+  const handleTapToHear = useCallback(() => {
+    if (!activeRef.current) return;
+    const current = activeRef.current.payload;
+    setVoiceBlocked(false);
+    void unlockAudio().then((ok) => { if (ok) void playChime(); });
+    speakInstruction(
+      current.reminderScripts[getVoiceLanguage()],
+      getVoiceLanguage(),
+      () => setVoiceBlocked(true),
+    );
+  }, []);
+
   return (
     <dialog
       ref={dialog}
@@ -157,6 +235,18 @@ export function ReminderCenter() {
               {t.reminderDialog.countLine.replace("{count}", String(payload.medicines.length))}
             </p>
           </div>
+
+          {voiceBlocked && !allTaken && (
+            <button
+              type="button"
+              className="btn btn-primary btn-block reminder-tap-hear"
+              onClick={handleTapToHear}
+              lang={t.locale}
+            >
+              <Icon name="speaker" />
+              <span>{t.reminderDialog.tapToHear}</span>
+            </button>
+          )}
 
           {allTaken && (
             <p className="all-done" role="status" lang={t.locale}>
