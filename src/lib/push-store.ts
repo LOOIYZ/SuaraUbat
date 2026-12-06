@@ -41,7 +41,14 @@ function createUpstashClient(): PushRedisLike | null {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return null;
-  return new Redis({ url, token }) as unknown as PushRedisLike;
+  try {
+    return new Redis({ url, token }) as unknown as PushRedisLike;
+  } catch {
+    // Malformed env values (quotes, whitespace, redis:// scheme) must not
+    // crash the route; surface as "not configured" instead.
+    console.error("Invalid UPSTASH_REDIS_REST_URL/TOKEN: check for quotes or whitespace.");
+    return null;
+  }
 }
 
 export class PushStoreError extends Error {
