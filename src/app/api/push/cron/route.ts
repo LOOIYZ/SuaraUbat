@@ -26,32 +26,46 @@ function secretsMatch(provided: string | null, expected: string): boolean {
 }
 
 function createWebPushSender(): PushSenderLike | null {
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT;
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:suaraubat@example.com";
   if (!publicKey || !privateKey) return null;
-  webpush.setVapidDetails(subject || "mailto:suaraubat@example.com", publicKey, privateKey);
+  webpush.setVapidDetails(subject, publicKey, privateKey);
   return webpush;
 }
 
 async function handle(request: NextRequest): Promise<Response> {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || !secretsMatch(bearerSecret(request), cronSecret)) {
+  const cronSecret = process.env.CRON_SECRET?.trim();
+  if (!cronSecret || !secretsMatch(bearerSecret(request)?.trim() ?? null, cronSecret)) {
     return json({ error: "Unauthorized." }, 401);
   }
 
   const store = getPushStore();
   if (!store.configured) {
-    return json({ ok: false, configured: false }, 503);
+    return json({ ok: false, configured: false, reason: "Upstash Redis env vars missing or invalid." }, 503);
   }
 
-  const sender = createWebPushSender();
+  let sender: PushSenderLike | null;
+  try {
+    sender = createWebPushSender();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid VAPID configuration.";
+    console.error("Web Push VAPID setup failed:", message);
+    return json({ ok: false, configured: false, error: `Invalid VAPID configuration: ${message}` }, 500);
+  }
+
   if (!sender) {
-    return json({ ok: false, configured: false }, 503);
+    return json({ ok: false, configured: false, reason: "VAPID keys missing." }, 503);
   }
 
-  const result = await runPushCron(store, sender);
-  return json({ ok: true, ...result });
+  try {
+    const result = await runPushCron(store, sender);
+    return json({ ok: true, ...result });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Push cron execution failed.";
+    console.error("Push cron error:", message);
+    return json({ ok: false, error: message }, 500);
+  }
 }
 
 export async function GET(request: NextRequest): Promise<Response> {
