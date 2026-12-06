@@ -136,6 +136,10 @@ export type UiCopy = {
     noUntakenMeds: string;
     voicePlaybackFailed: string;
     voiceUnavailable: string;
+    calendarTitle: string;
+    calendarSub: string;
+    calendarBtn: string;
+    calendarExported: string;
   };
   reminderDialog: {
       testEyebrow: string;
@@ -303,6 +307,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       noUntakenMeds: "No untaken medicines scheduled for {slot}.",
       voicePlaybackFailed: "Voice playback failed.",
       voiceUnavailable: "Voice unavailable on this browser.",
+      calendarTitle: "Phone Calendar Backup",
+      calendarSub: "Add daily recurring Morning, Afternoon & Night alarms directly into Google / Apple Calendar (works 100% offline).",
+      calendarBtn: "Add to Phone Calendar (.ics)",
+      calendarExported: "Calendar file downloaded — open it to add daily alarms to your phone.",
     },
     reminderDialog: {
       testEyebrow: "Test",
@@ -489,6 +497,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       noUntakenMeds: "Tiada ubat belum diambil untuk waktu {slot}.",
       voicePlaybackFailed: "Suara tidak dapat dimainkan.",
       voiceUnavailable: "Suara tidak disokong pada pelayar ini.",
+      calendarTitle: "Sandaran Kalendar Telefon",
+      calendarSub: "Tambah penggera harian Pagi, Tengah Hari & Malam ke Google / Apple Calendar (berfungsi 100% luar talian).",
+      calendarBtn: "Tambah ke Kalendar Telefon (.ics)",
+      calendarExported: "Fail kalendar dimuat turun — buka fail tersebut untuk simpan penggera harian.",
     },
     reminderDialog: {
       testEyebrow: "Ujian",
@@ -675,6 +687,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       noUntakenMeds: "此时段没有待服用的药物。",
       voicePlaybackFailed: "语音播放失败。",
       voiceUnavailable: "此浏览器不支持语音。",
+      calendarTitle: "手机日历每日提醒备份",
+      calendarSub: "一键将早、中、晚每日重复提醒导入 Google / Apple 日历（完全离线可用）。",
+      calendarBtn: "添加到手机日历 (.ics)",
+      calendarExported: "已下载日历文件 — 打开即可将每日提醒添加到手机日历。",
     },
     reminderDialog: {
       testEyebrow: "测试",
@@ -861,6 +877,10 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       noUntakenMeds: "இந்த நேரத்தில் எடுக்காத மருந்துகள் இல்லை.",
       voicePlaybackFailed: "குரல் இயக்க முடியவில்லை.",
       voiceUnavailable: "இந்த உலாவியில் குரல் ஆதரவு இல்லை.",
+      calendarTitle: "தொலைபேசி காலண்டர் காப்பு",
+      calendarSub: "காலை, மதியம் & இரவு தினசரி நினைவூட்டல்களை Google / Apple Calendar-இல் சேர்க்கவும்.",
+      calendarBtn: "காலண்டரில் சேர் (.ics)",
+      calendarExported: "காலண்டர் கோப்பு பதிவிறக்கப்பட்டது — தினசரி அலாரங்களைச் சேர்க்க அதைத் திறக்கவும்.",
     },
     reminderDialog: {
       testEyebrow: "சோதனை",

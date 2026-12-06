@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../../components/icons";
 import { ALARM_SLOTS, type AlarmSettings, type AlarmSlot } from "../../lib/alarm-types";
+import { buildDailyCalendarIcs, downloadCalendarIcs } from "../../lib/calendar-export";
 import { isAudioUnlocked, playChime, unlockAudio } from "../../lib/chime";
 import { api, ApiError } from "../../lib/client-api";
 import { formatClock, slotMeta, voiceLanguages } from "../../lib/dose-format";
@@ -114,6 +115,23 @@ export default function RemindersPage() {
       setError(cause instanceof ApiError ? cause.message : "Could not update alarm.");
     } finally {
       setSavingSlot(null);
+    }
+  }
+
+  async function exportToCalendar() {
+    if (!alarms) return;
+    setError("");
+    try {
+      const { medicines } = await api.schedule.list();
+      const { ics, eventCount } = buildDailyCalendarIcs(alarms, medicines, t);
+      if (eventCount === 0) {
+        setFeedback("Turn on at least one alarm slot before exporting to calendar.");
+        return;
+      }
+      downloadCalendarIcs(ics);
+      setFeedback(t.reminders.calendarExported);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not export calendar.");
     }
   }
 
@@ -301,6 +319,26 @@ export default function RemindersPage() {
           <span>{t.reminders.previewVoice}</span>
         </button>
       </section>
+
+      {alarms && (
+        <section className="card permission-card" aria-labelledby="calendar-backup-heading">
+          <div className="permission-row">
+            <span className="slot-icon"><Icon name="calendar" /></span>
+            <div>
+              <strong id="calendar-backup-heading">{t.reminders.calendarTitle}</strong>
+              <p>{t.reminders.calendarSub}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-block"
+            onClick={() => void exportToCalendar()}
+          >
+            <Icon name="calendar" />
+            <span>{t.reminders.calendarBtn}</span>
+          </button>
+        </section>
+      )}
 
       <p className="feedback" role="status">{feedback}</p>
     </main>
