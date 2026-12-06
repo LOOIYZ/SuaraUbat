@@ -28,7 +28,11 @@ function secretsMatch(provided: string | null, expected: string): boolean {
 function createWebPushSender(): PushSenderLike | null {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
-  const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:suaraubat@example.com";
+  const rawSubject = process.env.VAPID_SUBJECT?.trim() || "mailto:suaraubat@example.com";
+  const subject =
+    !rawSubject.startsWith("mailto:") && !rawSubject.startsWith("https://") && rawSubject.includes("@")
+      ? `mailto:${rawSubject}`
+      : rawSubject;
   if (!publicKey || !privateKey) return null;
   webpush.setVapidDetails(subject, publicKey, privateKey);
   return webpush;
