@@ -34,6 +34,11 @@ export type UiCopy = {
     guideLine2: string;
     scanBtn: string;
     scanBtnSub: string;
+    sourceSheetTitle: string;
+    takePhoto: string;
+    takePhotoSub: string;
+    choosePhoto: string;
+    choosePhotoSub: string;
     readingLabel: string;
     verifyingLabel: string;
     stage1Title: string;
@@ -196,6 +201,11 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       guideLine2: "label in view.",
       scanBtn: "Scan Medicine",
       scanBtnSub: "Take or choose a photo",
+      sourceSheetTitle: "Add Medicine Photo",
+      takePhoto: "Take Photo",
+      takePhotoSub: "Open rear camera",
+      choosePhoto: "Choose Photo",
+      choosePhotoSub: "Pick from photo gallery",
       readingLabel: "Reading medicine label…",
       verifyingLabel: "Fact-checking medicine safety…",
       stage1Title: "Reading medicine label…",
@@ -377,6 +387,11 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       guideLine2: "label jelas.",
       scanBtn: "Imbas Ubat",
       scanBtnSub: "Ambil atau pilih gambar",
+      sourceSheetTitle: "Tambah Gambar Ubat",
+      takePhoto: "Ambil Gambar",
+      takePhotoSub: "Buka kamera belakang",
+      choosePhoto: "Pilih Gambar",
+      choosePhotoSub: "Pilih dari galeri foto",
       readingLabel: "Membaca label ubat…",
       verifyingLabel: "Menyemak keselamatan ubat…",
       stage1Title: "Membaca label ubat…",
@@ -558,6 +573,11 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       guideLine2: "置于画面内。",
       scanBtn: "扫描药袋",
       scanBtnSub: "拍照或从相册选择",
+      sourceSheetTitle: "添加药袋照片",
+      takePhoto: "拍照",
+      takePhotoSub: "打开后置相机",
+      choosePhoto: "选择照片",
+      choosePhotoSub: "从相册中选择",
       readingLabel: "正在读取药袋标签…",
       verifyingLabel: "正在核对用药安全…",
       stage1Title: "正在读取药袋标签…",
@@ -739,6 +759,11 @@ const dictionary: Record<UiLanguage, UiCopy> = {
       guideLine2: "தெளிவாக இருக்கட்டும்.",
       scanBtn: "மருந்தை ஸ்கேன் செய்",
       scanBtnSub: "புகைப்படம் எடு அல்லது தேர்வு செய்",
+      sourceSheetTitle: "மருந்துப் படம் சேர்",
+      takePhoto: "புகைப்படம் எடு",
+      takePhotoSub: "பின்பக்க கேமராவைத் திற",
+      choosePhoto: "புகைப்படம் தேர்வு",
+      choosePhotoSub: "படத்தொகுப்பிலிருந்து தேர்வு செய்",
       readingLabel: "லேபிளைப் படிக்கிறது…",
       verifyingLabel: "பாதுகாப்பைச் சரிபார்க்கிறது…",
       stage1Title: "மருந்து லேபிளைப் படிக்கிறது…",

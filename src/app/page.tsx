@@ -210,8 +210,10 @@ async function readScanStreamOrJson(
 
 export default function Home() {
   const { lang: uiLang, t } = useUiLanguage();
-  const photoInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
   const lightboxRef = useRef<HTMLDialogElement>(null);
+  const sourceSheetRef = useRef<HTMLDialogElement>(null);
   const scanInProgress = useRef(false);
   const focusResult = useRef(false);
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -230,6 +232,7 @@ export default function Home() {
   const [scannedPhotoDataUrl, setScannedPhotoDataUrl] = useState<string | null>(null);
   const [scannedPreviewUrl, setScannedPreviewUrl] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<{ src: string; title: string; isSample: boolean } | null>(null);
+  const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -258,6 +261,13 @@ export default function Home() {
     if (lightboxPhoto && !node.open) node.showModal();
     if (!lightboxPhoto && node.open) node.close();
   }, [lightboxPhoto]);
+
+  useEffect(() => {
+    const node = sourceSheetRef.current;
+    if (!node) return;
+    if (sourceSheetOpen && !node.open) node.showModal();
+    if (!sourceSheetOpen && node.open) node.close();
+  }, [sourceSheetOpen]);
 
   useEffect(() => {
     if (uiLang === "ms" || uiLang === "zh" || uiLang === "ta") {
@@ -453,7 +463,14 @@ export default function Home() {
 
   function triggerRescan() {
     stopSpeaking();
-    photoInput.current?.click();
+    setSourceSheetOpen(true);
+  }
+
+  function choosePhotoSource(source: "camera" | "gallery") {
+    if (busy) return;
+    const input = source === "camera" ? cameraInput.current : galleryInput.current;
+    input?.click();
+    setSourceSheetOpen(false);
   }
 
   function playInstruction() {
@@ -521,7 +538,16 @@ export default function Home() {
       </div>
 
       <input
-        ref={photoInput}
+        ref={cameraInput}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        disabled={busy}
+        onChange={scanPhoto}
+      />
+      <input
+        ref={galleryInput}
         type="file"
         accept="image/*"
         hidden
@@ -535,7 +561,7 @@ export default function Home() {
           type="button"
           data-tour="scan-btn"
           disabled={busy}
-          onClick={() => photoInput.current?.click()}
+          onClick={() => setSourceSheetOpen(true)}
         >
           <span className="btn-badge"><Icon name={busy && scanStage === "verifying" ? "shield" : "camera"} /></span>
           <span className="btn-stack">
@@ -918,6 +944,71 @@ export default function Home() {
           </div>
         </section>
       )}
+
+      <dialog
+        ref={sourceSheetRef}
+        className="sheet"
+        aria-labelledby="scan-source-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setSourceSheetOpen(false);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setSourceSheetOpen(false);
+        }}
+      >
+        {sourceSheetOpen && (
+          <div className="sheet-inner">
+            <span className="sheet-grip" aria-hidden="true" />
+            <div className="sheet-head">
+              <h2 id="scan-source-title" className="display" lang={t.locale}>
+                {t.scan.sourceSheetTitle}
+              </h2>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setSourceSheetOpen(false)}
+                aria-label={t.scan.close}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-block btn-hero"
+                disabled={busy}
+                onClick={() => choosePhotoSource("camera")}
+              >
+                <span className="btn-badge"><Icon name="camera" /></span>
+                <span className="btn-stack">
+                  <strong>{t.scan.takePhoto}</strong>
+                  <span>{t.scan.takePhotoSub}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-block btn-hero"
+                disabled={busy}
+                onClick={() => choosePhotoSource("gallery")}
+              >
+                <span className="btn-badge"><Icon name="image" /></span>
+                <span className="btn-stack">
+                  <strong>{t.scan.choosePhoto}</strong>
+                  <span>{t.scan.choosePhotoSub}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-block"
+                onClick={() => setSourceSheetOpen(false)}
+              >
+                {t.scan.close}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
 
       <dialog
         ref={lightboxRef}

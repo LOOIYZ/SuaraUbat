@@ -373,6 +373,14 @@ a { color: var(--accent-ink); }
   background: rgb(255 255 255 / .16);
 }
 
+/* The white-alpha badge above only suits the blue primary; give the
+   secondary hero an accent-tinted badge with adequate contrast in both
+   themes. */
+.btn-secondary.btn-hero .btn-badge {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
 .btn-stack { display: grid; text-align: left; line-height: 1.2; }
 .btn-stack strong { font-size: 1.25rem; }
 .btn-stack span { font-weight: 400; font-size: .9375rem; opacity: .85; }
@@ -1667,6 +1675,18 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
   min-height: 3rem;
   padding: .5rem 1rem;
   font-size: 1rem;
+}
+
+/* Two-button "Take Photo / Choose Photo" split used on the medicine sheet;
+   wraps instead of overflowing on narrow screens or large system fonts. */
+.photo-picker-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: .625rem;
+}
+
+.photo-picker-split .btn {
+  min-height: 3.25rem;
 }
 
 .alarm-shortcut {

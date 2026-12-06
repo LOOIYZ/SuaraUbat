@@ -19,7 +19,8 @@ const mealOrder: MealRelation[] = ["before_meal", "after_meal", "anytime"];
 export function MedicineSheet({ open, medicine, onClose }: Props) {
   const { t } = useUiLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
-  const photoInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [dosage, setDosage] = useState("");
   const [slots, setSlots] = useState<ScheduleSlot[]>([]);
@@ -169,7 +170,16 @@ export function MedicineSheet({ open, medicine, onClose }: Props) {
           <span className="field-label">{t.sheet.photoLabel}</span>
           <span className="field-hint">{t.sheet.photoHint}</span>
           <input
-            ref={photoInput}
+            ref={cameraInput}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            disabled={photoBusy || saving}
+            onChange={(event) => void pickPhoto(event)}
+          />
+          <input
+            ref={galleryInput}
             type="file"
             accept="image/*"
             hidden
@@ -185,10 +195,19 @@ export function MedicineSheet({ open, medicine, onClose }: Props) {
                   type="button"
                   className="btn btn-secondary"
                   disabled={photoBusy || saving}
-                  onClick={() => photoInput.current?.click()}
+                  onClick={() => cameraInput.current?.click()}
                 >
                   <Icon name="camera" />
-                  <span>{photoBusy ? t.sheet.processingPhoto : t.sheet.changePhoto}</span>
+                  <span>{photoBusy ? t.sheet.processingPhoto : t.scan.takePhoto}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={photoBusy || saving}
+                  onClick={() => galleryInput.current?.click()}
+                >
+                  <Icon name="image" />
+                  <span>{t.scan.choosePhoto}</span>
                 </button>
                 <button
                   type="button"
@@ -203,15 +222,26 @@ export function MedicineSheet({ open, medicine, onClose }: Props) {
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className="btn btn-secondary btn-block"
-              disabled={photoBusy || saving}
-              onClick={() => photoInput.current?.click()}
-            >
-              <Icon name="camera" />
-              <span>{photoBusy ? t.sheet.processingPhoto : t.sheet.addPhoto}</span>
-            </button>
+            <div className="photo-picker-split">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={photoBusy || saving}
+                onClick={() => cameraInput.current?.click()}
+              >
+                <Icon name="camera" />
+                <span>{photoBusy ? t.sheet.processingPhoto : t.scan.takePhoto}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={photoBusy || saving}
+                onClick={() => galleryInput.current?.click()}
+              >
+                <Icon name="image" />
+                <span>{t.scan.choosePhoto}</span>
+              </button>
+            </div>
           )}
         </div>
 
