@@ -11,6 +11,15 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "SuaraUbat",
   description: "Read, schedule and get reminded about the medicines on your medicine bag.",
+  appleWebApp: {
+    capable: true,
+    title: "SuaraUbat",
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
 };
 
 export const viewport: Viewport = {

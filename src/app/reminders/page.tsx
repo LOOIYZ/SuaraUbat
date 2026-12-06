@@ -20,6 +20,19 @@ function getPermission(): PermState {
   return Notification.permission;
 }
 
+function isIosBrowserNotStandalone(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const isIos =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  const standalone =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+  return !standalone;
+}
+
 const sampleVoice: Record<TtsLanguage, string> = {
   en: "It is time to take your medicine now.",
   ms: "Masa untuk makan ubat anda sekarang.",
@@ -41,6 +54,7 @@ export default function RemindersPage() {
   const [pushStatus, setPushStatus] = useState<"idle" | "checking" | "ready" | "error">("idle");
   const [pushError, setPushError] = useState("");
   const [testingPush, setTestingPush] = useState(false);
+  const [needsIosInstall, setNeedsIosInstall] = useState(false);
 
   const syncPushRegistration = useCallback(async () => {
     setPushStatus("checking");
@@ -71,6 +85,7 @@ export default function RemindersPage() {
     setPermission(perm);
     setAudioReady(isAudioUnlocked());
     setVoiceLang(getVoiceLanguage());
+    setNeedsIosInstall(isIosBrowserNotStandalone());
     void load();
     if (perm === "granted") {
       void syncPushRegistration();
@@ -80,18 +95,24 @@ export default function RemindersPage() {
   async function enableAlerts() {
     setError("");
     setFeedback("");
-    const unlocked = await unlockAudio();
-    setAudioReady(unlocked);
 
+    // Initiate both Notification.requestPermission() and AudioContext.resume()
+    // synchronously inside the tap gesture so iOS Safari PWA does not drop
+    // user activation before the permission prompt appears.
     let nextPerm = getPermission();
-    if (nextPerm === "default" && typeof Notification !== "undefined") {
-      try {
-        nextPerm = await Notification.requestPermission();
-      } catch {
-        // Ignore if browser blocks programmatic request.
-      }
+    const permPromise =
+      nextPerm === "default" && typeof Notification !== "undefined"
+        ? Notification.requestPermission().catch(() => getPermission())
+        : null;
+    const unlockPromise = unlockAudio();
+
+    if (permPromise) {
+      nextPerm = await permPromise;
       setPermission(nextPerm);
     }
+
+    const unlocked = await unlockPromise;
+    setAudioReady(unlocked);
 
     // Background reminders: register the service worker and subscribe to web
     // push so alerts keep arriving after the browser is closed.
@@ -277,6 +298,15 @@ export default function RemindersPage() {
             )}
           </div>
         </div>
+
+        {needsIosInstall && (
+          <p className="notice" role="status" style={{ marginTop: "0.75rem" }}>
+            <Icon name="alert" />
+            <span>
+              On iPhone/iPad, open SuaraUbat in Safari, tap <strong>Share → Add to Home Screen</strong>, and open it from your Home Screen to enable background notifications.
+            </span>
+          </p>
+        )}
 
         {permission === "granted" && pushStatus === "error" && pushError && (
           <p className="notice notice-error" role="alert" style={{ marginTop: "0.75rem" }}>
