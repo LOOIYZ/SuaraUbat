@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { AppNav } from "../components/app-nav";
+import { InstallAppButton } from "../components/install-app-button";
 import { AppFooter, LanguageSwitcher } from "../components/language-switcher";
 import { OnboardingTutorial, TutorialButton } from "../components/onboarding-tutorial";
 import { ReminderCenter } from "../components/reminder-center";
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <header className="app-header">
               <span className="wordmark">Suara<em>Ubat</em></span>
               <div className="header-actions">
+                <InstallAppButton />
                 <LanguageSwitcher />
                 <TutorialButton />
                 <ThemeToggle />

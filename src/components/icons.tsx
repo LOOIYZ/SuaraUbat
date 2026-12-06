@@ -4,7 +4,7 @@ export type IconName =
   | "cross" | "camera" | "frame" | "alert" | "info" | "sunrise" | "sun" | "moon" | "hand"
   | "utensils" | "check" | "bell" | "speaker" | "plus" | "pencil" | "trash" | "undo" | "x"
   | "scan" | "calendar" | "clock" | "contrast" | "chevron" | "pill" | "shield" | "help" | "globe"
-  | "image";
+  | "image" | "download";
 
 const paths: Record<IconName, ReactNode> = {
   cross: <path d="M12 5v14M5 12h14" />,
@@ -35,6 +35,7 @@ const paths: Record<IconName, ReactNode> = {
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.1-2.4 3.4M12 17.2v.1" /></>,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
   image: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" /></>,
+  download: <><path d="M12 3v12m0 0-4-4m4 4 4-4" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></>,
 };
 
 export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {

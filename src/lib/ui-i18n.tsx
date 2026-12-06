@@ -25,6 +25,18 @@ export type UiCopy = {
   footer: string;
   nav: { scan: string; myMeds: string };
   header: { tutorial: string; switchLang: string };
+  install: {
+    button: string;
+    buttonAria: string;
+    sheetTitle: string;
+    sheetSubtitle: string;
+    iosStep1: string;
+    iosStep2: string;
+    iosStep3: string;
+    otherStep1: string;
+    otherStep2: string;
+    close: string;
+  };
   scan: {
     eyebrow: string;
     titleLine1: string;
@@ -196,6 +208,18 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     footer: "For translation & reminders only. Follow your doctor's instructions.",
     nav: { scan: "Scan", myMeds: "My Meds" },
     header: { tutorial: "Guide", switchLang: "Change UI language" },
+    install: {
+      button: "Install",
+      buttonAria: "Install SuaraUbat app",
+      sheetTitle: "Install SuaraUbat",
+      sheetSubtitle: "Add SuaraUbat to your home screen for quick access and full-screen medicine reminders.",
+      iosStep1: "Tap the Share button at the bottom of Safari.",
+      iosStep2: "Scroll down and tap \"Add to Home Screen\".",
+      iosStep3: "Tap \"Add\" in the top corner to install.",
+      otherStep1: "Open your browser menu (⋮) or look for the install icon in the address bar.",
+      otherStep2: "Select \"Install app\" or \"Add to Home screen\".",
+      close: "Got it",
+    },
     scan: {
       eyebrow: "",
       titleLine1: "Take a photo of your",
@@ -386,6 +410,18 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     footer: "Untuk terjemahan & peringatan sahaja. Ikut arahan doktor.",
     nav: { scan: "Imbas", myMeds: "Ubat Saya" },
     header: { tutorial: "Panduan", switchLang: "Tukar bahasa paparan" },
+    install: {
+      button: "Pasang",
+      buttonAria: "Pasang aplikasi SuaraUbat",
+      sheetTitle: "Pasang SuaraUbat",
+      sheetSubtitle: "Tambah SuaraUbat ke skrin utama anda untuk akses pantas dan peringatan ubat skrin penuh.",
+      iosStep1: "Tekan butang Kongsi (Share) di bahagian bawah Safari.",
+      iosStep2: "Tatal ke bawah dan tekan \"Add to Home Screen\".",
+      iosStep3: "Tekan \"Add\" di penjuru atas untuk memasang.",
+      otherStep1: "Buka menu pelayar anda (⋮) atau cari ikon pasang di bar alamat.",
+      otherStep2: "Pilih \"Install app\" atau \"Tambah ke skrin utama\".",
+      close: "Faham",
+    },
     scan: {
       eyebrow: "",
       titleLine1: "Ambil gambar",
@@ -576,6 +612,18 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     footer: "仅供翻译与提醒用途，请遵照医生指示。",
     nav: { scan: "扫描", myMeds: "我的药物" },
     header: { tutorial: "指南", switchLang: "切换界面语言" },
+    install: {
+      button: "安装",
+      buttonAria: "安装 SuaraUbat 应用",
+      sheetTitle: "安装 SuaraUbat",
+      sheetSubtitle: "将 SuaraUbat 添加到主屏幕，方便随时打开并接收全屏吃药提醒。",
+      iosStep1: "点击 Safari 底部的“分享”按钮。",
+      iosStep2: "向下滑动并点击“添加到主屏幕”。",
+      iosStep3: "点击右上角的“添加”即可完成安装。",
+      otherStep1: "打开浏览器菜单 (⋮)，或在地址栏中点击安装图标。",
+      otherStep2: "选择“安装应用”或“添加到主屏幕”。",
+      close: "知道了",
+    },
     scan: {
       eyebrow: "",
       titleLine1: "拍下您的",
@@ -766,6 +814,18 @@ const dictionary: Record<UiLanguage, UiCopy> = {
     footer: "மொழிபெயர்ப்பு & நினைவூட்டலுக்கு மட்டுமே. மருத்துவர் அறிவுரையைப் பின்பற்றவும்.",
     nav: { scan: "ஸ்கேன்", myMeds: "என் மருந்து" },
     header: { tutorial: "வழிகாட்டி", switchLang: "மொழியை மாற்றவும்" },
+    install: {
+      button: "நிறுவு",
+      buttonAria: "SuaraUbat செயலியை நிறுவுக",
+      sheetTitle: "SuaraUbat செயலியை நிறுவுக",
+      sheetSubtitle: "விரைவான அணுகல் மற்றும் மருந்து நினைவூட்டல்களுக்கு SuaraUbat-ஐ உங்கள் முகப்புத் திரையில் சேர்க்கவும்.",
+      iosStep1: "Safari-யின் கீழே உள்ள பகிர் (Share) பொத்தானைத் தட்டவும்.",
+      iosStep2: "கீழே நகர்த்தி \"Add to Home Screen\" என்பதைத் தட்டவும்.",
+      iosStep3: "நிறுவ மேல் மூலையில் உள்ள \"Add\" என்பதைத் தட்டவும்.",
+      otherStep1: "உலாவியின் மெனு (⋮) அல்லது முகவரிப் பட்டியில் உள்ள நிறுவு ஐகானைத் திறக்கவும்.",
+      otherStep2: "\"Install app\" அல்லது \"Add to Home screen\" என்பதைத் தேர்ந்தெடுக்கவும்.",
+      close: "புரிந்தது",
+    },
     scan: {
       eyebrow: "",
       titleLine1: "உங்கள் மருந்துப் பையின்",

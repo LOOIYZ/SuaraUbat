@@ -2068,6 +2068,63 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
   to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 
+/* ---------- Install App button & sheet ---------- */
+
+.install-pill {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--hairline));
+  color: var(--accent-ink);
+}
+
+.install-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent) 12%);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--hairline));
+}
+
+.install-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .75rem;
+}
+
+.install-step {
+  display: flex;
+  align-items: flex-start;
+  gap: .875rem;
+  padding: .875rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.install-step-num {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+@media (max-width: 420px) {
+  .install-pill {
+    width: 2.75rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .install-pill-label {
+    display: none;
+  }
+}
+
 @media (max-width: 400px) {
   .app-shell {
     padding-inline: max(1.125rem, env(safe-area-inset-left)) max(1.125rem, env(safe-area-inset-right));
