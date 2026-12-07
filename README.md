@@ -35,18 +35,15 @@ Most existing solutions either force seniors to break KKM packaging guidelines o
 
 ## 🔄 End-to-End User Workflow
 
-SuaraUbat compresses medication management into **5 simple, senior-friendly steps**:
+## 🔄 End-to-End User Workflow
 
-1. **📷 Scan Medicine Bag**  
-   The senior or caregiver taps one large camera button to snap a photo of a clinic/pharmacy medicine bag. The image is compressed client-side and sent to the **ILMU Vision API** to extract the medicine name, pill count, timing, meal rules, and warnings.
-2. **🔍 Verify & Translate**  
-   Instructions appear on a clutter-free, oversized-font card (`22px+`) with instant tabs for **Bahasa Melayu, 华语 (Mandarin), 粤语 (Cantonese), and தமிழ் (Tamil)**. Any blurry or uncertain text is highlighted in yellow for manual confirmation.
-3. **🔊 Voice Playback**  
-   Tapping the prominent **"Play Voice / Dengar Suara"** button reads natural, full-sentence instructions aloud at a slower, senior-friendly pace (`0.85x`)—converting fractions and abbreviations (like `1/2` or `TDS`) into clear spoken words instead of robotic symbols.
-4. **☀️ Arrange Daily Schedule**  
-   Saved medicines are automatically organized into **Morning (*Pagi*)**, **Afternoon (*Tengah Hari*)**, and **Night (*Malam*)** visual slots, clearly showing the exact pill count (*"take how many"*) and before/after meal rules.
-5. **⏰ Alarm, Reminder & Dose Check**  
-   When a scheduled time arrives, SuaraUbat triggers a customizable alarm, pop-up notification, and automatic voice reminder. The senior taps **"Sudah Makan / Taken"** to log completion and prevent accidental double-dosing.
+**Photo in → Multilingual voice & daily safety schedule out** in 5 zero-friction steps:
+
+1. **📷 Snap Bag** — Capture a clinic/pharmacy label; **ILMU Vision API** extracts drug name, pill count, timing, and warnings.
+2. **🔍 Verify & Translate** — Review on a **22px+ high-contrast card** in **BM, 华语, 粤语, or தமிழ்** (blurry fields highlight in yellow for confirmation).
+3. **🔊 Listen (0.85x)** — Tap **Play Voice** to hear natural full-sentence speech (converting `1/2` or `TDS` into clear spoken words).
+4. **☀️ Auto-Schedule** — Meds sort into **Pagi / Tengah Hari / Malam** slots showing exact pill counts and meal rules.
+5. **⏰ Dose Lock** — Alarms and auto-voice trigger on time; tapping **"Sudah Makan / Taken"** logs the dose and blocks double-dosing.
 
 ---
 
