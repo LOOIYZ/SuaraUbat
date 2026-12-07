@@ -1,6 +1,8 @@
 # 🔊 SuaraUbat — Multilingual Voice & Visual Medication Assistant for Malaysian Seniors
 
 **Live Demo:** [https://suara-ubat.vercel.app/](https://suara-ubat.vercel.app/)  
+<img width="502" height="770" alt="image" src="https://github.com/user-attachments/assets/02fcda54-ff80-450b-adaa-1d40ff397fbe" />
+
 **Built for:** ILMUcode: Jom Bina Hackathon (YTL AI Labs)
 
 **SuaraUbat** (*Medicine Voice*) is a zero-install, mobile-first web application designed to help Malaysian seniors and home caregivers safely understand and manage prescription medications. By snapping a photo of a clinic or pharmacy medicine bag, SuaraUbat translates complex English/Malay prescription labels into **oversized, high-contrast cards**, **slow-paced natural voice instructions** (Bahasa Melayu, Mandarin, Cantonese, and Tamil), **visual Morning / Afternoon / Night schedules**, and **one-tap dose tracking**—all while keeping pills safely inside their original blister packaging.
