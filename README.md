@@ -11,15 +11,11 @@
 
 ## 🚨 Problem Statement
 
-Malaysia is projected to become an ageing nation by 2030, with **15.3% of the population (5.8 million people) aged 60 and above** (Perak already leads the nation at 14.9%), and chronic diseases accounting for roughly **73% of deaths**. Based on reports from Malaysia's Ministry of Health (**KKM**), *CodeBlue*, *The Star*, and *mStar*, elderly Malaysians face three interconnected medication hazards at home:
+**Malaysia becomes an ageing nation by 2030 (15.3% aged 60+)**, yet home medication management relies on tiny, clinical labels—leaving seniors and caregivers vulnerable to three critical hazards (reported by *KKM*, *CodeBlue*, and *The Star*):
 
-1. **Hazards of Pre-Sorting & Removing Original Packaging**  
-   Many seniors and caregivers strip pills out of their original aluminum blister packs into traditional weekly pillboxes for convenience. Malaysian pharmacists and KKM officials warn that removing original foil exposes medication to humidity and light—degrading drug efficacy—and creates a high risk of confusing **look-alike medicines**.
-2. **Language Barriers, Unreadable Labels & Communication Gaps**  
-   *Klinik Kesihatan* and pharmacy labels are typically printed in small English or Bahasa Melayu text packed with clinical abbreviations (`OD`, `BD`, `TDS`, `PRN`, `PC`). Seniors who do not read English/Malay fluently, experience declining vision or hearing, or rely on untrained home caregivers frequently misread dosages, delay treatment, or unsafely combine prescription drugs with traditional herbs.
-3. **Forgetfulness, Polypharmacy & Accidental Double-Dosing**  
-   Elderly patients managing multiple chronic medications (*polifarmasi*) are at high risk of mixing up schedules (leading to emergencies such as hypoglycemic coma) or forgetting they just took a dose and **accidentally double-dosing**, which can cause severe liver or kidney toxicity.
-
+- **📦 Blister-Pack Stripping:** Popping pills into traditional pillboxes exposes medicine to humidity (degrading efficacy) and causes look-alike mix-ups.
+- **🔤 Unreadable Clinical Labels:** Tiny English/Malay text with abbreviations (`OD`, `BD`, `TDS`, `PC`) leads to misread dosages and unsafe herb-drug mixing.
+- **💊 Polypharmacy & Double-Dosing:** Managing multiple chronic meds without tracking causes missed doses or accidental double-dosing (liver/kidney toxicity).
 ---
 
 ## 💡 Why SuaraUbat Works (Comparison with Alternatives)
